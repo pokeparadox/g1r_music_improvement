@@ -70,6 +70,7 @@ local ALIASES = {
   [0x2F] = { "Music_MeetProfOak", "Music_ProfOak", "MUS_OAK",
     "Music_OaksLab", "MUS_OAK_LAB" },
   [0x4B] = { "Music_TitleScreen", "MUS_TITLE" },
+  [0x6D] = { "Music_HallOfFame", "MUS_HALL_OF_FAME" },
 }
 
 local function keyForIndex(index)

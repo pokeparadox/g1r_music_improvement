@@ -21,6 +21,8 @@ assert(index("Music_MeetRival") == 0x66)
 assert(index("Music_RocketBattle") == 0x64)
 assert(index("Music_OaksLab") == 0x2F)
 assert(index("N64:Music_TitleScreen") == 0x4B)
+assert(index("Music_HallOfFame") == 0x6D)
+assert(index("MUS_HALL_OF_FAME") == 0x6D)
 assert(map.mappedSongFor("SEQ_N64_137") == nil)
 assert(map.mappedSongFor("not-a-song") == nil)
 
