@@ -41,6 +41,12 @@ local function note(tick, gate, track)
   }
 end
 
+local function n64Note(tick, gate, track)
+  local n = note(tick, gate, track)
+  n.bank = "n64:0"
+  return n
+end
+
 local function prepare(audio, events)
   local built = audio._internals.pcmPrepare({}, {
     pcm = { events = events, tempoTimeline = { { tick = 0, tempo = 300 } } },
@@ -110,6 +116,17 @@ local nonLoopBuilt = prepare(nonLoop, { note(0, 6), note(6, 6), note(12, 6) })
 render(nonLoop, nonLoopBuilt, 8192)
 check(nonLoopBuilt.stats.spawned == 3, "non-loop notes must retrigger")
 check(nonLoopBuilt.stats.retriggered == 0, "non-loop notes must not retune")
+
+-- N64 events carry full EAD delay as gate; legato retrigger would shorten them.
+local n64 = newAudio(true)
+local n64Built = prepare(n64, {
+  n64Note(0, 36), n64Note(24, 6), n64Note(48, 6),
+})
+render(n64, n64Built, 20480)
+check(n64Built.stats.events == 3, "expected three N64 events")
+check(n64Built.stats.spawned == 3, "N64 notes must spawn separately")
+check(n64Built.stats.retriggered == 0, "N64 notes must not legato")
+check(n64Built.stats.stolen == 0, "N64 voices must fit cap")
 
 print("pass: g3 PCM legato retrigger")
 package.loaded["src.core.ChipSynth"] = previousSynth

@@ -258,6 +258,8 @@ return function()
       end
       if sample then
         ready = ready + 1
+        local isN64 = type(event.bank) == "string"
+          and event.bank:sub(1, 4) == "n64:"
         local at = pcmTickToSample(timeline, event.tick)
         local gateEnd = pcmTickToSample(timeline, event.tick + (event.gate or 1))
         local hasAdsr = false
@@ -272,6 +274,7 @@ return function()
         events[#events + 1] = {
           at = at, gateSamples = math.max(1, gateEnd - at),
           track = event.track,
+          source = isN64 and "n64" or nil,
           key = tonumber(event.key) or 60, pitch = tonumber(event.pitch) or 60,
           rateHz = tonumber(event.rateHz),
           gainScale = math.max(0.1, tonumber(event.gainScale) or 1),
@@ -334,8 +337,11 @@ return function()
   -- Legato on a looping sample keeps its current phase. Same track only:
   -- overlapping notes on different tracks must stay separate voices.
   -- Strictly earlier starts keep same-tick chords from collapsing.
+  -- N64 notes already carry their full EAD delay as gate; legato retrigger
+  -- would shorten a held note when the next note uses the same sample.
   local function pcmRetrigger(pcm, event, at, ratio, gain, pan, gateSamples,
       adsr, releaseSamples)
+    if event.source == "n64" then return false end
     local sample = event.sample
     if not sample or not sample.loop then return false end
     local loopStart = math.floor(tonumber(sample.loopStart) or 0)

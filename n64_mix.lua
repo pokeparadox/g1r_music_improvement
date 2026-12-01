@@ -5,7 +5,7 @@
 
 local M = {}
 
-local CONVERTER_VERSION = "n64_v3_pcm"
+local CONVERTER_VERSION = "n64_v4_pcm"
 
 local SEQ_LEN = {
   [0x60] = 2, [0x90] = 2, [0xA0] = 2, [0xB0] = 3, [0xC1] = 1,
@@ -168,9 +168,11 @@ local function parseLayer(ctx, data, offset, limit, channel, state, out, tickSta
       elseif noteClass < 0x40 then
         state.lastDelay = delta
       end
-      tickState.tick = tickState.tick + delta
-      addNote(out, tickState.tick, math.floor(gateTime * delta / 256),
+      -- EAD note starts now; delay advances the layer to its next event.
+      -- gateTime is release start, not note end, so gate stays the full delay.
+      addNote(out, tickState.tick, delta,
         note, velocity, channel, state, rawNote + state.coarse)
+      tickState.tick = tickState.tick + delta
     else
       local length = LAYER_LEN[command] or 0
       pos = pos + 1 + length
@@ -213,14 +215,19 @@ local function parseChannel(ctx, data, offset, limit, channel, state, tickState,
       local layer = command % 4
       pos = pos + 3
       if rel > 0 then
-        parseLayer(ctx, data, pos + rel, limit, channel, copyState(state), ctx.out, tickState, depth + 1)
+        -- Layers run in parallel with their channel.  Each gets its own
+        -- clock seeded from the channel, so one layer cannot push later
+        -- layers to the end of the song.
+        parseLayer(ctx, data, pos + rel, limit, channel, copyState(state),
+          ctx.out, { tick = tickState.tick }, depth + 1)
       end
     elseif command >= 0x88 and command < 0x90 then
       local target = u16(data, pos + 1)
       if not target then return end
       local layer = command % 4
       pos = pos + 3
-      parseLayer(ctx, data, target + 1, limit, channel, copyState(state), ctx.out, tickState, depth + 1)
+      parseLayer(ctx, data, target + 1, limit, channel, copyState(state),
+        ctx.out, { tick = tickState.tick }, depth + 1)
     elseif command == 0xC1 then
       state.instrument = byte(data, pos + 1) or 0
       pos = pos + 2
@@ -253,6 +260,18 @@ local function parseSequence(data)
     ctx.tickStates[#ctx.tickStates + 1] = state
     return state
   end
+  -- LDCHAN re-enables a channel without clearing its instrument, pan,
+  -- volume, transpose or short/large-note mode (EAD channel enable only
+  -- resets script state and frees layers).
+  local channelStates = {}
+  local function channelState(channel)
+    local state = channelStates[channel]
+    if not state then
+      state = freshChannel()
+      channelStates[channel] = state
+    end
+    return state
+  end
   local pos, limit, absoluteTick = 1, #data, 0
   local guard = 0
   while pos <= limit and guard < 16384 do
@@ -266,7 +285,7 @@ local function parseSequence(data)
       local target = u16(data, pos + 1)
       if not target then break end
       local channel = command % 0x10
-      parseChannel(ctx, data, target + 1, limit, channel, freshChannel(),
+      parseChannel(ctx, data, target + 1, limit, channel, channelState(channel),
         channelTick(absoluteTick), 0)
       pos = pos + 3
     elseif command >= 0xA0 and command < 0xB0 then
@@ -274,7 +293,7 @@ local function parseSequence(data)
       if not rel then break end
       local channel = command % 0x10
       pos = pos + 3
-      parseChannel(ctx, data, pos + rel, limit, channel, freshChannel(),
+      parseChannel(ctx, data, pos + rel, limit, channel, channelState(channel),
         channelTick(absoluteTick), 0)
     elseif command == 0xFD then
       local delta, nextPos = timeValue(data, pos + 1, limit)
@@ -351,7 +370,7 @@ local function buildPcm(decoded, bankIndex, bank, songName)
       }
       events[#events + 1] = event
     end
-    if note.tick > lastTick then lastTick = note.tick end
+    if note.tick + note.gate > lastTick then lastTick = note.tick + note.gate end
   end
   if #events == 0 then return nil, 0 end
   table.sort(events, function(a, b)
