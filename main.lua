@@ -67,12 +67,16 @@ return function(mod)
   local n64Import = loadModFile("n64_import.lua")
   local n64SongMap = loadModFile("n64_song_map.lua")
   local n64Mix = loadModFile("n64_mix.lua")
+  local fmSynth = loadModFile("fm_synth.lua")
   local function isG4VariantId(id)
     id = tostring(id or "")
     return id:match("^Music_G4Mix") ~= nil or id:match("^Music_G4GB") ~= nil
   end
   local function isN64VariantId(id)
     return tostring(id or ""):match("^Music_N64Mix") ~= nil
+  end
+  local function isFMVariantId(id)
+    return tostring(id or ""):match("^Music_FM") ~= nil
   end
   local sourceFor, sourceHasSong
   if ndsImport and ndsImport.install then
@@ -229,6 +233,7 @@ return function(mod)
         g1_improved = optionBool("alt_g1_guided", true),
         g2 = optionBool("alt_g2_stock", true),
         g2_improved = optionBool("alt_g2_guided", true),
+        fm = optionBool("alt_fm", true),
         g3 = optionBool("alt_g3_native", true),
         g3_mix = optionBool("alt_g3_mix", true),
         g4_mix = optionBool("alt_g4_mix", true),
@@ -313,8 +318,16 @@ return function(mod)
             sourceSpec = improvedSpec
           end
         end
-        local okSong, song = pcall(ChipAsm.song, sourceSpec)
-        if okSong and type(song) == "table" and type(song.chip) == "table" then
+        local okSong, song
+        if spec.pcmOnly and type(spec.pcm) == "table" then
+          -- PCM-only side (FM): no chip engine, extra_audio drives the sample
+          -- events and renderChunk renders the side through the PCM path.
+          okSong, song = true, {}
+        else
+          okSong, song = pcall(ChipAsm.song, sourceSpec)
+        end
+        if okSong and type(song) == "table" and (type(song.chip) == "table"
+            or (spec.pcmOnly and type(spec.pcm) == "table")) then
           song.generation = 1
           if spec.pan then song.pan = spec.pan end
           if spec.gain then song.gain = spec.gain end
@@ -330,7 +343,7 @@ return function(mod)
     return translated
   end
 
-  local function registerTranslation(def, settings, id, sourceData, extraKey)
+  local function registerTranslation(def, settings, id, sourceData, extraKey, opts)
     id = id or "Music_PalletTown"
     local oneshot = (versions and versions.groupFor and
       (versions.groupFor(id) or {}).oneshot == true)
@@ -745,6 +758,7 @@ return function(mod)
     end
     io.stderr:write("\n")
   end
+    if opts and opts.sourceOnly then return nil, src end
   local translated = translate(src, settings)
     if translated then
       -- ChipAsm emits Gen1 bytecode; without this Gold would decode the
@@ -769,7 +783,7 @@ return function(mod)
         end
       end
     end
-    return translated
+    return translated, src
   end
 
   mod.options:define({
@@ -794,6 +808,8 @@ return function(mod)
     { key = "alt_g2_stock", type = "toggle", label = "G2", default = true,
       visible_if = { key = "__music_improvement_hidden", equals = true } },
     { key = "alt_g2_guided", type = "toggle", label = "G2E", default = true,
+      visible_if = { key = "__music_improvement_hidden", equals = true } },
+    { key = "alt_fm", type = "toggle", label = "FM", default = true,
       visible_if = { key = "__music_improvement_hidden", equals = true } },
     { key = "alt_g3_mix", type = "toggle", label = "G3 Mix", default = true,
       visible_if = { key = "__music_improvement_hidden", equals = true } },
@@ -902,6 +918,7 @@ return function(mod)
         alt.g1 and "1" or "0", alt.g1_improved and "1" or "0",
         alt.g2 and "1" or "0", alt.g2_improved and "1" or "0",
         alt.g3 and "1" or "0", alt.g3_mix and "1" or "0",
+        alt.fm and "1" or "0",
       }, "_")
   end
 
@@ -1016,6 +1033,7 @@ return function(mod)
     local suffix = tostring(source):gsub("^Music_", ""):gsub("^MUS_", "")
       :gsub("[^%w_]", "_")
     local base = isN64 and "Music_N64Mix"
+      or candidate and candidate.fm and "Music_FM"
       or candidate and candidate.g4Gb and "Music_G4GB"
       or candidate and candidate.g4Mix and "Music_G4Mix"
       or candidate and candidate.mix and "Music_Mix"
@@ -1029,7 +1047,8 @@ return function(mod)
   end
 
   local function variantKeyFor(nativeId, candidate, enabled)
-    local kind = candidate.n64Mix and "N" or (candidate.g4Gb and "B"
+    local kind = candidate.fm and "F"
+      or candidate.n64Mix and "N" or (candidate.g4Gb and "B"
       or (candidate.g4Mix and "G"
       or (candidate.mix and "M" or (enabled and "I" or "S"))))
     return tostring(nativeId or "") .. "|" .. tostring(candidate.version)
@@ -1054,6 +1073,7 @@ return function(mod)
       g4Mix = candidate.g4Mix == true,
       g4Gb = candidate.g4Gb == true,
       n64Mix = candidate.n64Mix == true,
+      fm = candidate.fm == true,
     }
     variantByKey[key] = record
     recordById[improvedId] = record
@@ -1126,6 +1146,20 @@ return function(mod)
     if mixCandidatesFor and label and versions.mixAllowed(group, hostGeneration) then
       for _, candidate in ipairs(mixCandidatesFor(label)) do
         list[#list + 1] = candidate
+      end
+    end
+    -- FM is a Gen1/Gen2-only alternative rendering of the host song.
+    if fmSynth and hostGeneration <= 2 and (not s.alt or s.alt.fm ~= false)
+        and type(nativeId) == "string" and nativeId:match("^Music_")
+        and not nativeId:match("^Music_Improved")
+        and not nativeId:match("^Music_Stock")
+        and not nativeId:match("^Music_Mix") then
+      local hostSource = sourceFor and sourceFor(activeCacheGame)
+      if hostSource and (not sourceHasSong or sourceHasSong(hostSource, nativeId)) then
+        list[#list + 1] = {
+          version = activeCacheGame, generation = hostGeneration,
+          label = nativeId, fm = true,
+        }
       end
     end
     candidateCache[cacheKey] = list
@@ -1650,7 +1684,8 @@ return function(mod)
           for _, candidate in ipairs(candidatesFor(id, settings)) do
             for _, enabled in ipairs(enabledList) do
               if (not candidate.mix and not candidate.g4Mix
-                  and not candidate.g4Gb and not candidate.n64Mix) or enabled then
+                  and not candidate.g4Gb and not candidate.n64Mix
+                  and not candidate.fm) or enabled then
                 local s2 = { enabled = enabled }
                 local record = loadVariant(id, candidate, s2)
                 if record then
@@ -1673,6 +1708,7 @@ return function(mod)
                       g4Mix = candidate.g4Mix == true,
                       g4Gb = candidate.g4Gb == true,
                       n64Mix = candidate.n64Mix == true,
+                      fm = candidate.fm == true,
                     }
                   end
                 end
@@ -1814,6 +1850,19 @@ return function(mod)
         return nil
       end
       translated = registerSpec(converted.def, ss, entry.improvedId, converted.extra)
+    elseif entry.fm then
+      local source = sourceFor(entry.version)
+      local def = source and source.view.content.music:get(entry.label)
+      local _, src = registerTranslation(def, ss, entry.label,
+        source and source.data, entry.improvedId, { sourceOnly = true })
+      local converted = src and fmSynth and fmSynth.convert(src,
+        { label = entry.label })
+      if not converted then
+        mod.log:warn("music_improvement: no FM data for %s (%s)",
+          tostring(entry.label), tostring(entry.version))
+        return nil
+      end
+      translated = registerSpec(converted.def, ss, entry.improvedId, converted.extra)
     else
       local source = sourceFor(entry.version)
       local def = source and source.view.content.music:get(entry.label)
@@ -1854,6 +1903,7 @@ return function(mod)
       g4Mix = candidate.g4Mix == true,
       g4Gb = candidate.g4Gb == true,
       n64Mix = candidate.n64Mix == true,
+      fm = candidate.fm == true,
     }, s)
   end
 
@@ -2505,6 +2555,7 @@ return function(mod)
                 g4Mix = record.g4Mix,
                 g4Gb = record.g4Gb,
                 n64Mix = record.n64Mix,
+                fm = record.fm,
                 generation = record.generation,
                 version = record.version,
                 id = record.id,
@@ -2529,6 +2580,18 @@ return function(mod)
         local variants = { { native = true, generation = hostGen, improved = false } }
         local base = baseImprovedVariant(id, hostGen)
         if base then variants[#variants + 1] = base end
+        for _, record in ipairs(variantMap[id] or {}) do
+          if record.fm then
+            variants[#variants + 1] = {
+              candidate = record.candidate,
+              improved = true,
+              fm = true,
+              generation = record.generation,
+              version = record.version,
+              id = record.id,
+            }
+          end
+        end
         add({
           name = versions.pretty(id),
           nativeId = id,
@@ -2898,6 +2961,7 @@ return function(mod)
     -- extra_audio already resyncs drift on its own.
     if isG4VariantId(currentSong) then return end
     if isN64VariantId(currentSong) then return end
+    if isFMVariantId(currentSong) then return end
     if over and (dt > 0.5 or now - cpuOverSince >= 1.0) then
       suppressExtra = true
       cpuOverSince = nil

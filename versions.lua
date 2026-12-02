@@ -234,6 +234,9 @@ function M.describe(id, hostGeneration)
     kind, base, version = raw:match("^Music_(Stock)(.-)_([%w]+)$")
   end
   if not kind then
+    kind, base, version = raw:match("^Music_(FM)(.-)_([%w]+)$")
+  end
+  if not kind then
     kind, base, version = raw:match("^Music_(Mix)(.-)_([%w]+)$")
   end
   -- Host-native improved songs have no source-version suffix; their
@@ -249,13 +252,16 @@ function M.describe(id, hostGeneration)
     if source then generation = source.generation end
     local label = (kind == "Mix" and "MUS_" or "Music_") .. base
     local variant = kind == "Mix" and "g3_mix"
+      or kind == "FM" and "fm"
       or ("g" .. tostring(generation) .. (kind == "Improved" and "_improved" or ""))
     return {
       generation = generation,
       name = M.nameFor(label),
       kind = kind == "Improved" and "Improved"
-        or kind == "Stock" and "Stock" or "Mix",
+        or kind == "Stock" and "Stock"
+        or kind == "FM" and "FM" or "Mix",
       mix = kind == "Mix",
+      fm = kind == "FM",
       variant = variant,
       label = M.variantLabel(variant),
     }
@@ -355,6 +361,7 @@ M.VARIANT_KINDS = {
   { key = "g1_improved", label = "G1E" },
   { key = "g2", label = "G2" },
   { key = "g2_improved", label = "G2E" },
+  { key = "fm", label = "FM" },
   { key = "g3", label = "G3" },
   { key = "g3_mix", label = "G3 Mix" },
   { key = "g4_mix", label = "G4 Mix" },
@@ -362,7 +369,7 @@ M.VARIANT_KINDS = {
   { key = "n64_mix", label = "N64 Mix" },
 }
 M.MENU_KINDS = M.VARIANT_KINDS
-M.ALTERNATIVE_KINDS = { "g1", "g1_improved", "g2", "g2_improved", "g3_mix", "g4_mix", "g4_gb", "n64_mix" }
+M.ALTERNATIVE_KINDS = { "g1", "g1_improved", "g2", "g2_improved", "fm", "g3_mix", "g4_mix", "g4_gb", "n64_mix" }
 
 local VARIANT_LABELS = {}
 for _, item in ipairs(M.VARIANT_KINDS) do VARIANT_LABELS[item.key] = item.label end
@@ -381,6 +388,10 @@ function M.variantKind(value, hostGeneration)
   end
   if type(value) ~= "table" then return "g1" end
   local id = tostring(value.id or "")
+  if value.fm or (value.candidate and value.candidate.fm)
+      or id:match("^Music_FM") then
+    return "fm"
+  end
   if value.n64Mix or (value.candidate and value.candidate.n64Mix)
       or id:match("^Music_N64Mix") then
     return "n64_mix"
@@ -444,6 +455,7 @@ function M.qualityRank(kind, hostGeneration)
   if canonical == "g4_mix" then return 2, 0 end
   if canonical == "g4_gb" then return 2, 1 end
   if canonical == "n64_mix" then return 2, 2 end
+  if canonical == "fm" then return 2, 3 end
   local generation = tonumber(tostring(canonical):match("^g(%d)")) or 1
   local tier = tostring(canonical):match("improved") and 2 or 3
   return tier, generation == tonumber(hostGeneration) and 0 or 1

@@ -59,18 +59,31 @@ return function()
     local named = {}
     local legacy = { left = true, center = true, right = true }
     local others = {}
+    local seen = {}
     for key in pairs(state.engines) do
+      seen[key] = true
       if type(key) == "number" then
         numeric[#numeric + 1] = key
       elseif not legacy[key] then
         others[#others + 1] = key
       end
     end
+    -- PCM-only sides (FM) have no chip engine but still need a render slot.
+    for key in pairs(state.pcms) do
+      if not seen[key] then
+        seen[key] = true
+        if type(key) == "number" then
+          numeric[#numeric + 1] = key
+        elseif not legacy[key] then
+          others[#others + 1] = key
+        end
+      end
+    end
     table.sort(numeric)
     table.sort(others)
     for _, key in ipairs(numeric) do named[#named + 1] = key end
     for _, key in ipairs({ "left", "center", "right" }) do
-      if state.engines[key] then named[#named + 1] = key end
+      if state.engines[key] or state.pcms[key] then named[#named + 1] = key end
     end
     for _, key in ipairs(others) do named[#named + 1] = key end
     return named
@@ -81,7 +94,8 @@ return function()
     local named = {}
     local others = {}
     for side, sideSong in pairs(song) do
-      if type(sideSong) == "table" and type(sideSong.chip) == "table" then
+      if type(sideSong) == "table" and (type(sideSong.chip) == "table"
+          or type(sideSong.pcm) == "table") then
         if type(side) == "number" then
           numeric[#numeric + 1] = side
         elseif side ~= "left" and side ~= "center" and side ~= "right" then
@@ -224,8 +238,11 @@ return function()
 
   local function pcmPrepare(side, sideSong)
     local pcm = sideSong.pcm
+    local hasEmbedded = type(pcm) == "table" and type(pcm.samples) == "table"
     if type(pcm) ~= "table" or type(pcm.events) ~= "table" or #pcm.events == 0
-        or type(state.sampleReader) ~= "function" then return nil end
+        or (type(state.sampleReader) ~= "function" and not hasEmbedded) then
+      return nil
+    end
     local timeline = type(pcm.tempoTimeline) == "table" and pcm.tempoTimeline
       or { { tick = 0, tempo = 300 } }
     if (timeline[1] or {}).tick ~= 0 then
@@ -236,13 +253,25 @@ return function()
     local events, samples = {}, {}
     local ready, missing = 0, 0
     for _, event in ipairs(pcm.events) do
+      local sample, key
+      if type(event.sample) == "table" and type(event.sample.data) == "string" then
+        sample = event.sample
+      elseif hasEmbedded and event.sampleId ~= nil
+          and pcm.samples[event.sampleId] then
+        key = "id:" .. tostring(event.sampleId)
+        sample = samples[key]
+        if sample == nil then
+          sample = pcm.samples[event.sampleId]
+          samples[key] = sample
+        end
+      else
       local gba = type(event.bank) == "table" and event.bank.gba
-      local key = gba
+      key = gba
         and ("gba:" .. tostring(event.bank.version) .. ":"
           .. tostring(event.bank.sampleId))
         or (tostring(event.bank) .. ":" .. tostring(event.archive) .. ":"
           .. tostring(event.wave))
-      local sample = samples[key]
+      sample = samples[key]
       if sample == nil then
         local readerDef = gba and event.bank or {
           waveArchiveID = event.archive, waveID_dutyCycle = event.wave,
@@ -255,6 +284,7 @@ return function()
           sample = false
         end
         samples[key] = sample
+      end
       end
       if sample then
         ready = ready + 1
@@ -274,7 +304,7 @@ return function()
         events[#events + 1] = {
           at = at, gateSamples = math.max(1, gateEnd - at),
           track = event.track,
-          source = isN64 and "n64" or nil,
+          source = event.source or (isN64 and "n64" or nil),
           key = tonumber(event.key) or 60, pitch = tonumber(event.pitch) or 60,
           rateHz = tonumber(event.rateHz),
           gainScale = math.max(0.1, tonumber(event.gainScale) or 1),
@@ -341,7 +371,7 @@ return function()
   -- would shorten a held note when the next note uses the same sample.
   local function pcmRetrigger(pcm, event, at, ratio, gain, pan, gateSamples,
       adsr, releaseSamples)
-    if event.source == "n64" then return false end
+    if event.source == "n64" or event.source == "fm" then return false end
     local sample = event.sample
     if not sample or not sample.loop then return false end
     local loopStart = math.floor(tonumber(sample.loopStart) or 0)
@@ -557,7 +587,9 @@ return function()
 
   local function renderChunk()
     if not state.source then return false end
-    if next(state.engines) == nil then return false end
+    if next(state.engines) == nil and next(state.pcms) == nil then
+      return false
+    end
 
     if state.pendingBuffer then return queuePending() end
     local okFree, free = pcall(state.source.getFreeBufferCount, state.source)
@@ -763,26 +795,29 @@ return function()
     end
     for _, side in ipairs(sides) do
       local sideSong = song[side]
-      if type(sideSong) == "table" and type(sideSong.chip) == "table" then
-        local ok, engine = pcall(ChipSynth.newEngine, data, sideSong, { allowLoops = true })
-        if ok and type(engine) == "table" then
-          state.engines[side] = engine
-          local pan = tonumber(sideSong.pan)
-          if not pan then
-            pan = side == "left" and -0.6 or side == "right" and 0.6 or 0
-          end
-          state.pans[side] = math.max(-1, math.min(1, pan))
-          state.gains[side] = math.max(0, math.min(1,
-            tonumber(sideSong.gain) or 1))
-          if type(sideSong.intensityEnvelope) == "table" then
-            state.envelopes[side] = sideSong.intensityEnvelope
-          end
-          local pcm = pcmPrepare(side, sideSong)
-          if pcm then state.pcms[side] = pcm end
+      if type(sideSong) == "table" then
+        local pan = tonumber(sideSong.pan)
+        if not pan then
+          pan = side == "left" and -0.6 or side == "right" and 0.6 or 0
         end
+        state.pans[side] = math.max(-1, math.min(1, pan))
+        state.gains[side] = math.max(0, math.min(1,
+          tonumber(sideSong.gain) or 1))
+        if type(sideSong.intensityEnvelope) == "table" then
+          state.envelopes[side] = sideSong.intensityEnvelope
+        end
+        if type(sideSong.chip) == "table" then
+          local ok, engine = pcall(ChipSynth.newEngine, data, sideSong,
+            { allowLoops = true })
+          if ok and type(engine) == "table" then
+            state.engines[side] = engine
+          end
+        end
+        local pcm = pcmPrepare(side, sideSong)
+        if pcm then state.pcms[side] = pcm end
       end
     end
-    if next(state.engines) == nil then return end
+    if next(state.engines) == nil and next(state.pcms) == nil then return end
     state.bufferCount = BUFFER_COUNT
     local src, channels = newExtraSource()
     if not src then return end

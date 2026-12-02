@@ -64,7 +64,7 @@ This keeps the enhanced soundtrack consistent with the game's original audio arc
 ### 🎼 Music Testing
 Includes a music testing/jukebox screen that allows available music tracks to be selected and played directly.
 
-- Lists each unique song once, with all available variations: `G1`, `G1E`, `G2`, `G2E`, `G3`, `G3 Mix`.
+- Lists each unique song once, with all available variations: `G1`, `G1E`, `G2`, `G2E`, `G3`, `G3 Mix`, `FM`.
 - **LEFT/RIGHT** cycles variations in that order; **A** plays; **B** exits.
 - G3 native appears only on Gen3 hosts; G3 Mix appears on every host.
 - Music test previews every available variation; settings toggles affect automatic playback only.
@@ -79,6 +79,7 @@ Includes a music testing/jukebox screen that allows available music tracks to be
 - Chip audio plays at 45% volume on Gen3 to try and match the level of the native audio.
 - Music test and the startup enhancement prompt use a Gen3 stack modal with hints.
 - `G3 MIX` variants backport FRLG/LeafGreen song data to the expanded chip format; all M4A tracks become extra engines (no 4-channel limit).
+- `FM` variants render Gen 1/Gen 2 songs through a pure-Lua YM2413 (OPLL) 2-operator synth, in the spirit of the Master System FM expansion. Instruments are cached 22.05 kHz PCM buffers played by the existing PCM pipeline; songs keep their original loop points and drums, and battle themes without a noise track get a synthesized kick/snare/hat pattern. Toggle with the hidden `FM` option; `FM` sits alongside the chip variants in Music Test.
 - `SHUF MIX` remains legacy shorthand. `G3 MIX SONGS` toggles individual mixes via checkbox; music test previews all variations.
 
 ### 💾 Cache Consolidation

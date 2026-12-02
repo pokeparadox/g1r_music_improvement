@@ -184,5 +184,54 @@ do
     "full-gain side changed")
 end
 
+do
+  -- FM specs embed their own samples and must play without a bank reader.
+  local fmAudio = factory()
+  fmAudio.setSampleReader(nil)
+  local built = internals.pcmPrepare({}, {
+    pcm = {
+      events = {
+        { tick = 0, gate = 12, key = 60, pitch = 60, vel = 100,
+          volume = 100, pan = 0x40, sampleId = "lead", source = "fm",
+          attack = 0, decay = 0, sustain = 255, release = 0 },
+      },
+      samples = {
+        lead = { data = sampleData(), sampleRate = 22050, loop = false },
+      },
+      tempoTimeline = { { tick = 0, tempo = 300, gb = 128 } },
+    },
+  })
+  check(built and built.stats.ready == 1, "embedded FM sample not ready")
+  local left, right = {}, {}
+  for i = 0, 8 do left[i], right[i] = 0, 0 end
+  internals.pcmRender(built, left, right, 0, 9, 1)
+  local peak = 0
+  for i = 0, 8 do peak = math.max(peak, math.abs(left[i])) end
+  check(peak > 0, "embedded FM sample silent")
+end
+
+do
+  -- FM payloads must render through the embedded-sample path too.
+  local fm = dofile("fm_synth.lua")
+  local converted = fm.convert({
+    tempo = 256,
+    channels = {
+      { hw = 1, program = {
+        { notetype = { speed = 12, volume = 12 } }, { octave = 4 },
+        { pitch = 0, len = 1 }, { loop = { count = 0, to = 1 } },
+      } },
+    },
+  }, { label = "Music_Battle" })
+  local built = internals.pcmPrepare({}, { pcm = converted.extra.fm.pcm })
+  check(built and built.stats.ready > 0, "FM payload not ready")
+  check(#built.events > 0, "FM payload has no events")
+  local left, right = {}, {}
+  for i = 0, 2999 do left[i], right[i] = 0, 0 end
+  internals.pcmRender(built, left, right, 0, 3000, 1)
+  local peak = 0
+  for i = 0, 2999 do peak = math.max(peak, math.abs(left[i])) end
+  check(peak > 0, "FM payload silent")
+end
+
 package.loaded["src.core.ChipSynth"] = previousSynth
 print("extra_audio_pcm_loop_test: ok")
