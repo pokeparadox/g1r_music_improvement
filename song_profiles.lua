@@ -1015,6 +1015,7 @@ local function validate()
 end
 
 return {
+  version = "profiles_v1",
   entries = entries,
   byLabel = byLabel,
   forLabel = forLabel,

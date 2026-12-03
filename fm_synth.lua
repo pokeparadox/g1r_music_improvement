@@ -3,6 +3,8 @@
 -- decoded Gen1/Gen2 song onto the extra_audio PCM event pipeline.
 local M = {}
 
+M.version = "fm_v1"
+
 M.sampleRate = 22050
 M.baseNote = 60
 M.baseFrequency = 440 * 2 ^ ((M.baseNote - 69) / 12)

@@ -109,6 +109,7 @@ if type(aliasBytes) == "string" then
     if ok and type(aliases) == "table" then
       path = aliases["Music_ImprovedGen2LiveData"]
         or aliases[songId]
+      if type(path) == "table" then path = path.path end
     end
   end
 end

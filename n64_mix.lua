@@ -468,4 +468,6 @@ function M.convert(version, label, mode)
   return out
 end
 
+M.converterVersion = CONVERTER_VERSION
+
 return M

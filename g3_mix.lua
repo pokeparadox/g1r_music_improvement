@@ -1336,4 +1336,6 @@ function M.convert(version, label, opts)
   return { def = def, extra = extra, tracks = song.tracks }
 end
 
+M.converterVersion = CONVERTER_VERSION
+
 return M

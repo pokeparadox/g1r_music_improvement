@@ -959,6 +959,13 @@ return function(mod)
   end
 
   local cacheAliases = {}
+  local cacheAliasesReady = false
+  local cacheAliasesDirty = false
+
+  -- Cache paths are content-addressed only.  Generator validity is tracked
+  -- separately in the alias entry key, so bumping one converter invalidates
+  -- just that family instead of renaming every file.
+  local CACHE_FORMAT = "f1"
 
   local function contentHash(bytes)
     local h = 5381
@@ -969,13 +976,95 @@ return function(mod)
   end
 
   local function contentCachePath(bytes)
-    local version = tostring(mod.manifest.version or "0")
-    local h = contentHash(bytes .. version)
-    return "songs/c_" .. version .. "_" .. h .. "_" .. tostring(#bytes) .. ".lua"
+    local h = contentHash(bytes)
+    return "songs/c_" .. CACHE_FORMAT .. "_" .. h .. "_" .. tostring(#bytes) .. ".lua"
+  end
+
+  local function aliasPathOf(entry)
+    if type(entry) == "table" then return entry.path end
+    return entry
+  end
+
+  local function aliasKeyOf(entry)
+    if type(entry) == "table" then return entry.key end
+    return nil
   end
 
   local function resolveCachePath(id)
-    return cacheAliases[id]
+    return aliasPathOf(cacheAliases[id])
+  end
+
+  local writeAliasFile
+
+  -- Existing string aliases predate per-generator keys.  Adopt them with the
+  -- current key once, then persist the upgraded entry.
+  local function aliasEntryMatches(id, path, key)
+    local entry = cacheAliases[id]
+    if aliasPathOf(entry) ~= path then return false end
+    local current = aliasKeyOf(entry)
+    if current == nil then
+      cacheAliases[id] = { path = path, key = key }
+      cacheAliasesDirty = true
+      return true
+    end
+    return current == key
+  end
+
+  local function setAlias(id, path, key)
+    local entry = cacheAliases[id]
+    if aliasPathOf(entry) == path and aliasKeyOf(entry) == key then return end
+    cacheAliases[id] = { path = path, key = key }
+    cacheAliasesDirty = true
+  end
+
+  local function cacheVersion(module, fallback)
+    local value = module and (module.converterVersion or module.version)
+    return tostring(value or fallback or "0")
+  end
+
+  local function importStamp(module)
+    local ok, status = pcall(function()
+      return module and module.status and module.status() or nil
+    end)
+    if ok and type(status) == "table" then
+      return tostring(status.fingerprint or status.size or status.filename or "")
+    end
+    return ""
+  end
+
+  local function baseCacheKey(gameId)
+    return table.concat({
+      "chip", cacheVersion(improveModule, "improve_v1"),
+      cacheVersion(profiles, "profiles_v1"), tostring(gameId or "unknown"),
+    }, ":")
+  end
+
+  local function variantCacheKey(candidate, enabled)
+    local improveKey = cacheVersion(improveModule, "improve_v1")
+    if candidate.mix then
+      return table.concat({
+        "g3", improveKey, cacheVersion(g3Mix, "g3_mix"),
+      }, ":")
+    elseif candidate.g4Mix or candidate.g4Gb then
+      local mode = candidate.g4Gb and "chip" or "pcm"
+      return table.concat({
+        "g4", improveKey, cacheVersion(g4Mix, "g4_mix"), mode,
+        importStamp(ndsImport),
+      }, ":")
+    elseif candidate.n64Mix then
+      return table.concat({
+        "n64", improveKey, cacheVersion(n64Mix, "n64_mix"),
+        importStamp(n64Import),
+      }, ":")
+    elseif candidate.fm then
+      return table.concat({
+        "fm", improveKey, cacheVersion(fmSynth, "fm"),
+      }, ":")
+    end
+    return table.concat({
+      "chip", improveKey,
+      cacheVersion(profiles, "profiles_v1"), enabled and "1" or "0",
+    }, ":")
   end
 
   -- A dataset view is a detached, data-only copy.  Build the same synthetic
@@ -1212,7 +1301,7 @@ return function(mod)
     local improvedId = variantIdFor(nativeId, candidate.version, enabled, candidate)
     local path = resolveCachePath(improvedId)
     local cached = path and loadCached(path)
-    if cached then
+    if cached and aliasEntryMatches(improvedId, path, variantCacheKey(candidate, enabled)) then
       registerImprovedId(improvedId, cached)
       extraDefs[improvedId] = cached.extra
       local record = rememberVariant(nativeId, candidate, cached, improvedId, enabled)
@@ -1328,6 +1417,30 @@ return function(mod)
     return true
   end
 
+  writeAliasFile = function()
+    if not serialize then return false end
+    local aliasBytes = serialize(cacheAliases)
+    if type(aliasBytes) ~= "string" then
+      mod.log:error("music_improvement: alias cache serialization failed")
+      return false
+    end
+    local aliasPath = "songs/aliases.lua"
+    if not indexGeneratedCachePath(aliasPath) then return false end
+    if type(mod.cache.write) ~= "function" then
+      mod.log:error("music_improvement: cache write API unavailable for aliases")
+      return false
+    end
+    local ok, result, writeErr = pcall(mod.cache.write, mod.cache, aliasPath, aliasBytes)
+    if not ok or result == false then
+      mod.log:error("music_improvement: failed to write alias cache%s",
+        ok and ": " .. tostring(writeErr) or ": " .. tostring(result))
+      return false
+    end
+    cacheAliasesReady = true
+    cacheAliasesDirty = false
+    return true
+  end
+
   local function deleteCacheFile(path, quiet)
     local exists = cacheFileExists(path)
     if exists == nil then return false end
@@ -1381,8 +1494,8 @@ return function(mod)
       end
     end
 
-    -- Drop files from other manifest versions and host-prefixed variants
-    -- (variants now live in the shared v_<source>_ namespace).  If the
+    -- Drop legacy filenames that no longer match the content-addressed
+    -- pattern (variants now live in the shared c_<format>_ namespace).  If the
     -- filesystem cannot delete (headless test overlays), keep the entries and
     -- stop trying; playback ignores files whose hash does not match.
     local kept = {}
@@ -1420,9 +1533,45 @@ return function(mod)
         local fn = load(bytes)
         if fn then
           local okRun, result = pcall(fn)
-          if okRun and type(result) == "table" then cacheAliases = result end
+          if okRun and type(result) == "table" then
+            cacheAliases = result
+            cacheAliasesReady = true
+          end
         end
       end
+    end
+  end
+
+  -- Remove only indexed, content-addressed song files that no alias points at.
+  -- Guarded by cacheAliasesReady so a missing/corrupt alias file never wipes
+  -- the cache.  Files outside the index (e.g. another game's namespace) are
+  -- never touched.
+  local function pruneOrphanCache()
+    if not cacheAliasesReady then return end
+    local paths = readCacheIndex()
+    if not paths then return end
+    local referenced = {}
+    for _, entry in pairs(cacheAliases) do
+      local path = aliasPathOf(entry)
+      if type(path) == "string" then referenced[path] = true end
+    end
+    local kept, pruned = {}, 0
+    for _, path in ipairs(paths) do
+      local isSong = path:match("^songs/c_[%w%.]+_[0-9a-f]+_[0-9]+%.lua$") ~= nil
+      if not isSong or referenced[path] then
+        kept[#kept + 1] = path
+      elseif deleteCacheFile(path, true) then
+        pruned = pruned + 1
+      else
+        kept[#kept + 1] = path
+      end
+    end
+    if pruned > 0 then
+      cacheIndexPaths, cacheIndexSet = kept, {}
+      for _, path in ipairs(kept) do cacheIndexSet[path] = true end
+      cacheIndexReady = true
+      writeCacheIndex(kept)
+      mod.log:info("music_improvement: pruned %d orphaned song cache files", pruned)
     end
   end
 
@@ -1671,7 +1820,12 @@ return function(mod)
           local cachedDef = nil
           if not force then
             local path = resolveCachePath(id)
-            cachedDef = (not force and path) and loadCached(path) or nil
+            if path then
+              local candidateDef = loadCached(path)
+              if candidateDef and aliasEntryMatches(id, path, baseCacheKey(gameId)) then
+                cachedDef = candidateDef
+              end
+            end
           end
           if settings.enabled ~= false then
             if cachedDef then
@@ -1758,6 +1912,7 @@ return function(mod)
     end
     total = #queue
     state.pending = total > 0
+    if cacheAliasesDirty and writeAliasFile then writeAliasFile() end
     if not state.pending then publishImprovedMap() end
   end
 
@@ -1792,6 +1947,8 @@ return function(mod)
     end
 
     cacheAliases = {}
+    cacheAliasesReady = true
+    cacheAliasesDirty = false
     cacheIndexPaths, cacheIndexSet = {}, {}
     cacheIndexReady = true
     if not writeCacheIndex({}) then return false end
@@ -1815,16 +1972,20 @@ return function(mod)
   -- shared by several ids, so keep any path another alias still references.
   local function clearSongCacheKinds(kinds)
     local selected, kept = {}, {}
-    for id, path in pairs(cacheAliases or {}) do
+    for id, entry in pairs(cacheAliases or {}) do
+      local path = aliasPathOf(entry)
       local kind = cacheKindForId(id)
       local take = kinds[kind]
         or (kind == "legacy_fm" and (kinds.g1fm or kinds.g2fm))
-      if take then selected[id] = path else kept[id] = path end
+      if take then selected[id] = path else kept[id] = entry end
     end
     if next(selected) == nil then return true end
 
     local referenced = {}
-    for _, path in pairs(kept) do referenced[path] = true end
+    for _, entry in pairs(kept) do
+      local path = aliasPathOf(entry)
+      if type(path) == "string" then referenced[path] = true end
+    end
     local deleted = {}
     for _, path in pairs(selected) do
       if not referenced[path] and not deleted[path] then
@@ -1834,15 +1995,9 @@ return function(mod)
     end
 
     cacheAliases = kept
-    if serialize then
-      local aliasBytes = serialize(cacheAliases)
-      if type(aliasBytes) == "string" then
-        local aliasPath = "songs/aliases.lua"
-        if indexGeneratedCachePath(aliasPath) then
-          pcall(mod.cache.write, mod.cache, aliasPath, aliasBytes)
-        end
-      end
-    end
+    cacheAliasesReady = true
+    cacheAliasesDirty = false
+    if not writeAliasFile() then return false end
 
     local indexed = readCacheIndex()
     if indexed then
@@ -1895,7 +2050,7 @@ return function(mod)
     beginRegeneration(game)
   end
 
-  local function writeCached(cacheId, def)
+  local function writeCached(cacheId, def, key)
     if not serialize then return end
     local okSer, bytes = pcall(serialize, def)
     if not okSer or type(bytes) ~= "string" then return end
@@ -1915,17 +2070,10 @@ return function(mod)
         return
       end
     end
-    -- Alias this song id to the content-addressed file.
-    if cacheAliases[cacheId] ~= path then
-      cacheAliases[cacheId] = path
-      local aliasBytes = serialize(cacheAliases)
-      if type(aliasBytes) == "string" then
-        local aliasPath = "songs/aliases.lua"
-        if indexGeneratedCachePath(aliasPath) then
-          pcall(mod.cache.write, mod.cache, aliasPath, aliasBytes)
-        end
-      end
-    end
+    -- Alias this song id to the content-addressed file and record the
+    -- generator key used to produce it.
+    setAlias(cacheId, path, key)
+    if cacheAliasesDirty then writeAliasFile() end
     return
   end
 
@@ -1995,7 +2143,8 @@ return function(mod)
     extraDefs[entry.improvedId] = translated.extra
     registerImprovedId(entry.improvedId, translated)
     local record = rememberVariant(entry.nativeId, entry, translated, entry.improvedId, enabled)
-    writeCached(entry.improvedId, translated)
+    writeCached(entry.improvedId, translated,
+      variantCacheKey(entry, s and s.enabled ~= false))
     if record then record.cachePath = resolveCachePath(entry.improvedId) end
     return record
   end
@@ -2059,7 +2208,7 @@ return function(mod)
           end
           local improvedId = registerImproved(id, translated)
           stagedImprovedMap[id] = improvedId
-          writeCached(id, translated)
+          writeCached(id, translated, baseCacheKey(activeCacheGame))
         end
       end
     end)
@@ -2074,6 +2223,7 @@ return function(mod)
     end
     if #queue == 0 then
       state.pending = false
+      pruneOrphanCache()
       publishImprovedMap()
       if state.progressInstance then
         if game and game.stack then
@@ -2093,6 +2243,7 @@ return function(mod)
       prepareOne(nil)
     end
     state.pending = false
+    pruneOrphanCache()
     publishImprovedMap()
   end
 
@@ -2451,7 +2602,7 @@ return function(mod)
           local st = ndsImport and ndsImport.status and ndsImport.status()
           if not st or not st.available then return end
           if g4Mix and g4Mix.refresh then pcall(g4Mix.refresh) end
-          regenerateCache(game)
+          beginRegeneration(game)
         end,
       },
 
@@ -2500,7 +2651,7 @@ return function(mod)
               end,
             })
           end
-          regenerateCache(game)
+          beginRegeneration(game)
         end,
       },
 

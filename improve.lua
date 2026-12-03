@@ -650,6 +650,7 @@ local function extra(source, settings)
 end
 
 return {
+  version = "improve_v1",
   improve = improve,
   extra = extra,
   detectKey = detectKey,

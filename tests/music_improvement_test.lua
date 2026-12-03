@@ -445,7 +445,9 @@ local function aliasPath(id)
   if not chunk then return nil end
   local ok, aliases = pcall(chunk)
   if not ok or type(aliases) ~= "table" then return nil end
-  return aliases[id]
+  local entry = aliases[id]
+  if type(entry) == "table" then return entry.path, entry.key end
+  return entry, nil
 end
 local gen2CachePath = aliasPath(gen2SongId)
 local gen2Bytes = cache and cache:read(gen2CachePath)
@@ -671,6 +673,27 @@ if cache and exports and type(cache.delete) == "function" then
   T.check(not deletedForeign, "regeneration never deletes another game's cache")
   T.eq(cache:read(foreignPath), "foreign cache", "foreign cache survives regeneration")
   exports.prepareAll()
+end
+
+-- ------- per-generator cache keys and orphan pruning
+
+do
+  local _, key = aliasPath(gen2SongId)
+  T.check(type(key) == "string" and key:match("^chip:improve_v1:profiles_v1:"),
+    "base cache alias records its generator key")
+end
+
+do
+  local orphan = "songs/c_f1_deadbeef_2.lua"
+  local index = cache:read("songs/index.txt") or ""
+  if not index:find(orphan, 1, true) then
+    cache:write("songs/index.txt", index .. orphan .. "\n")
+  end
+  cache:write(orphan, "return {}")
+  exports.prepareAll()
+  T.check(cache:read(orphan) == nil, "orphan cache file is pruned")
+  local after = cache:read("songs/index.txt") or ""
+  T.check(not after:find(orphan, 1, true), "orphan is removed from the index")
 end
 
 -- ------- no authored fallback remains
