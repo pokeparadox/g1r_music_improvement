@@ -76,7 +76,8 @@ return function(mod)
     return tostring(id or ""):match("^Music_N64Mix") ~= nil
   end
   local function isFMVariantId(id)
-    return tostring(id or ""):match("^Music_FM") ~= nil
+    id = tostring(id or "")
+    return id:match("^Music_G[12]FM") ~= nil or id:match("^Music_FM") ~= nil
   end
   local sourceFor, sourceHasSong
   if ndsImport and ndsImport.install then
@@ -862,6 +863,7 @@ return function(mod)
     progressInstance = nil,
     pending = false,
   }
+  local harmonyLoggingEnabled = false
   local readyGame
 
   local applyAll = true
@@ -1025,6 +1027,7 @@ return function(mod)
   local function variantIdFor(nativeId, version, enabled, candidate)
     local isG4 = candidate and (candidate.g4Mix or candidate.g4Gb)
     local isN64 = candidate and candidate.n64Mix == true
+    local fmGeneration = candidate and candidate.fm and candidate.fmGeneration or nil
     local rawName = isG4 and type(candidate.label) == "string"
       and candidate.label:match("^G4:(.+)$") or nil
     rawName = rawName or (isN64 and type(candidate.label) == "string"
@@ -1033,7 +1036,8 @@ return function(mod)
     local suffix = tostring(source):gsub("^Music_", ""):gsub("^MUS_", "")
       :gsub("[^%w_]", "_")
     local base = isN64 and "Music_N64Mix"
-      or candidate and candidate.fm and "Music_FM"
+      or candidate and candidate.fm
+        and (fmGeneration == 2 and "Music_G2FM" or "Music_G1FM")
       or candidate and candidate.g4Gb and "Music_G4GB"
       or candidate and candidate.g4Mix and "Music_G4Mix"
       or candidate and candidate.mix and "Music_Mix"
@@ -1047,7 +1051,8 @@ return function(mod)
   end
 
   local function variantKeyFor(nativeId, candidate, enabled)
-    local kind = candidate.fm and "F"
+    local kind = candidate.fm
+        and (candidate.fmGeneration == 2 and "F2" or "F1")
       or candidate.n64Mix and "N" or (candidate.g4Gb and "B"
       or (candidate.g4Mix and "G"
       or (candidate.mix and "M" or (enabled and "I" or "S"))))
@@ -1074,6 +1079,7 @@ return function(mod)
       g4Gb = candidate.g4Gb == true,
       n64Mix = candidate.n64Mix == true,
       fm = candidate.fm == true,
+      fmGeneration = candidate.fmGeneration,
     }
     variantByKey[key] = record
     recordById[improvedId] = record
@@ -1148,18 +1154,47 @@ return function(mod)
         list[#list + 1] = candidate
       end
     end
-    -- FM is a Gen1/Gen2-only alternative rendering of the host song.
+    -- FM renders a Gen1 or Gen2 source as a YM2413 alternative.  Both
+    -- generations are offered when their datasets are available, so Red can
+    -- show G1FM and G2FM for an equivalent song.
     if fmSynth and hostGeneration <= 2 and (not s.alt or s.alt.fm ~= false)
         and type(nativeId) == "string" and nativeId:match("^Music_")
         and not nativeId:match("^Music_Improved")
         and not nativeId:match("^Music_Stock")
         and not nativeId:match("^Music_Mix") then
-      local hostSource = sourceFor and sourceFor(activeCacheGame)
-      if hostSource and (not sourceHasSong or sourceHasSong(hostSource, nativeId)) then
-        list[#list + 1] = {
-          version = activeCacheGame, generation = hostGeneration,
-          label = nativeId, fm = true,
-        }
+      local function addFm(generation, label)
+        if not label then return end
+        local chosen
+        if hostGeneration == generation then
+          local hostSource = sourceFor and sourceFor(activeCacheGame)
+          if hostSource and (not sourceHasSong or sourceHasSong(hostSource, label)) then
+            chosen = activeCacheGame
+          end
+        end
+        if not chosen then
+          for _, entry in ipairs(versions.VERSIONS) do
+            if entry.generation == generation then
+              local source = sourceFor and sourceFor(entry.id)
+              if source and (not sourceHasSong or sourceHasSong(source, label)) then
+                chosen = entry.id
+                break
+              end
+            end
+          end
+        end
+        if chosen then
+          list[#list + 1] = {
+            version = chosen, generation = generation, label = label,
+            fm = true, fmGeneration = generation,
+          }
+        end
+      end
+      local group = versions.byLabel[nativeId]
+      if group then
+        addFm(1, group.gen1)
+        addFm(2, group.gen2)
+      else
+        addFm(hostGeneration, nativeId)
       end
     end
     candidateCache[cacheKey] = list
@@ -1627,7 +1662,8 @@ return function(mod)
           and not tostring(id):match("^Music_Stock")
           and not tostring(id):match("^Music_Mix")
           and not isG4VariantId(id)
-          and not isN64VariantId(id) then
+          and not isN64VariantId(id)
+          and not isFMVariantId(id) then
         local def = isSongData(data) and data.audio.songs[id] or nil
         local shouldProcess = true
         if shouldProcess then
@@ -1680,7 +1716,8 @@ return function(mod)
             and not tostring(id):match("^Music_Stock")
             and not tostring(id):match("^Music_Mix")
               and not isG4VariantId(id)
-              and not isN64VariantId(id) then
+              and not isN64VariantId(id)
+              and not isFMVariantId(id) then
           for _, candidate in ipairs(candidatesFor(id, settings)) do
             for _, enabled in ipairs(enabledList) do
               if (not candidate.mix and not candidate.g4Mix
@@ -1709,6 +1746,7 @@ return function(mod)
                       g4Gb = candidate.g4Gb == true,
                       n64Mix = candidate.n64Mix == true,
                       fm = candidate.fm == true,
+                      fmGeneration = candidate.fmGeneration,
                     }
                   end
                 end
@@ -1761,13 +1799,69 @@ return function(mod)
     return true
   end
 
+  local function cacheKindForId(id)
+    local value = tostring(id or "")
+    if value:match("^Music_G1FM") then return "g1fm" end
+    if value:match("^Music_G2FM") then return "g2fm" end
+    if value:match("^Music_FM") then return "legacy_fm" end
+    if value:match("^Music_G4Mix") then return "g4mix" end
+    if value:match("^Music_G4GB") then return "g4gb" end
+    if value:match("^Music_N64Mix") then return "n64" end
+    if value:match("^Music_Mix") then return "mix" end
+    return "chip"
+  end
+
+  -- Drop only one family of generated songs.  Content-addressed files can be
+  -- shared by several ids, so keep any path another alias still references.
+  local function clearSongCacheKinds(kinds)
+    local selected, kept = {}, {}
+    for id, path in pairs(cacheAliases or {}) do
+      local kind = cacheKindForId(id)
+      local take = kinds[kind]
+        or (kind == "legacy_fm" and (kinds.g1fm or kinds.g2fm))
+      if take then selected[id] = path else kept[id] = path end
+    end
+    if next(selected) == nil then return true end
+
+    local referenced = {}
+    for _, path in pairs(kept) do referenced[path] = true end
+    local deleted = {}
+    for _, path in pairs(selected) do
+      if not referenced[path] and not deleted[path] then
+        if not deleteCacheFile(path) then return false end
+        deleted[path] = true
+      end
+    end
+
+    cacheAliases = kept
+    if serialize then
+      local aliasBytes = serialize(cacheAliases)
+      if type(aliasBytes) == "string" then
+        local aliasPath = "songs/aliases.lua"
+        if indexGeneratedCachePath(aliasPath) then
+          pcall(mod.cache.write, mod.cache, aliasPath, aliasBytes)
+        end
+      end
+    end
+
+    local indexed = readCacheIndex()
+    if indexed then
+      local remaining = {}
+      for _, path in ipairs(indexed) do
+        if not deleted[path] then remaining[#remaining + 1] = path end
+      end
+      writeCacheIndex(remaining)
+      cacheIndexPaths, cacheIndexSet = remaining, {}
+      for _, path in ipairs(remaining) do cacheIndexSet[path] = true end
+      cacheIndexReady = true
+    end
+    mod.log:info("music_improvement: cleared selected song cache")
+    return true
+  end
+
   local startPreparation
   local openGen3Progress
-  local function regenerateCache(game)
-    if not clearSongCache() then
-      mod.log:error("music_improvement: regeneration cancelled because old cache could not be cleared")
-      return
-    end
+  local function beginRegeneration(game)
     settings = currentSettings()
     settings.enabled = true
     setModOption(game, "enabled", true)
@@ -1778,8 +1872,27 @@ return function(mod)
     state.confirmPushed = true
     state.progressPushed = false
     state.progressInstance = nil
-    buildQueue(settings, true, game)
+    state.skipped = false
+    -- Missing caches are queued by buildQueue; everything else stays cached.
+    buildQueue(settings, false, game)
     if startPreparation then startPreparation(game) end
+  end
+
+  local function regenerateCache(game)
+    if not clearSongCache() then
+      mod.log:error("music_improvement: regeneration cancelled because old cache could not be cleared")
+      return
+    end
+    beginRegeneration(game)
+  end
+
+  local function regenerateKinds(game, kinds)
+    if not kinds then return end
+    if not clearSongCacheKinds(kinds) then
+      mod.log:error("music_improvement: regeneration cancelled because selected cache could not be cleared")
+      return
+    end
+    beginRegeneration(game)
   end
 
   local function writeCached(cacheId, def)
@@ -1904,6 +2017,7 @@ return function(mod)
       g4Gb = candidate.g4Gb == true,
       n64Mix = candidate.n64Mix == true,
       fm = candidate.fm == true,
+      fmGeneration = candidate.fmGeneration,
     }, s)
   end
 
@@ -2053,7 +2167,8 @@ return function(mod)
     local ids, seen = {}, {}
     for id in mod.content.music:each() do
       if not seen[id] and not tostring(id):match("^Music_Mix")
-          and not isG4VariantId(id) and not isN64VariantId(id) then
+          and not isG4VariantId(id) and not isN64VariantId(id)
+          and not isFMVariantId(id) then
         seen[id] = true; ids[#ids + 1] = id
       end
     end
@@ -2062,7 +2177,8 @@ return function(mod)
     if type(songs) == "table" then
       for id in pairs(songs) do
         if not seen[id] and not tostring(id):match("^Music_Mix")
-            and not isG4VariantId(id) and not isN64VariantId(id) then
+            and not isG4VariantId(id) and not isN64VariantId(id)
+            and not isFMVariantId(id) then
           seen[id] = true; ids[#ids + 1] = id
         end
       end
@@ -2122,6 +2238,7 @@ return function(mod)
     { "alt_g1_guided", "G1E" },
     { "alt_g2_stock", "G2" },
     { "alt_g2_guided", "G2E" },
+    { "alt_fm", "FM" },
     { "alt_g3_mix", "G3 MIX" },
     { "alt_g4_mix", "G4 MIX" },
     { "alt_g4_gb", "G4 GB" },
@@ -2130,6 +2247,10 @@ return function(mod)
   }
   local function sourceRight(game, key)
     if key == "alt_g3_native" and not hostIsGen3(game) then return "N/A" end
+    if key == "alt_fm" and not hostIsGen3(game) then
+      local value = optionValue(key)
+      return (value == false or tostring(value) == "0") and "NO" or "YES"
+    end
     if (key == "alt_g4_mix" or key == "alt_g4_gb")
         and (not g4Mix or not g4Mix.available or not g4Mix.available()) then
       return "N/A"
@@ -2151,6 +2272,12 @@ return function(mod)
   end
   local function toggleSource(game, key)
     if key == "alt_g3_native" and not hostIsGen3(game) then return false end
+    if key == "alt_fm" and not hostIsGen3(game) then
+      local now = optionValue(key)
+      local off = now == false or tostring(now) == "0"
+      setModOption(game, key, off and "1" or "0")
+      return true
+    end
     if (key == "alt_g4_mix" or key == "alt_g4_gb")
         and (not g4Mix or not g4Mix.available or not g4Mix.available()) then
       return false
@@ -2185,6 +2312,72 @@ return function(mod)
       return menu
     end,
   })
+
+  local function regenItems(game)
+    local hostGen = 1
+    if okGameVersion and GameVersion and GameVersion.generation then
+      hostGen = GameVersion.generation(cacheGameId(game or readyGame)) or hostGen
+    end
+    local items = { { label = "REGEN ALL", value = "all" } }
+    if hostGen <= 2 then
+      items[#items + 1] = { label = "G1/G2 CHIP", value = "chip" }
+    end
+    items[#items + 1] = { label = "G3 MIX", value = "mix" }
+    if g4Mix and g4Mix.available and g4Mix.available() then
+      items[#items + 1] = { label = "G4 MIX", value = "g4mix" }
+      items[#items + 1] = { label = "G4 GB", value = "g4gb" }
+    end
+    if n64ImportReady() then
+      items[#items + 1] = { label = "N64 MIX", value = "n64" }
+    end
+    if hostGen <= 2 then
+      items[#items + 1] = { label = "G1FM", value = "g1fm" }
+      items[#items + 1] = { label = "G2FM", value = "g2fm" }
+    end
+    return items
+  end
+
+  local function chooseRegen(game, key)
+    if state.pending then return end
+    if key == "all" then
+      regenerateCache(game)
+    else
+      regenerateKinds(game, { [key] = true })
+    end
+  end
+
+  mod.content.screens:register("MusicImprovementRegen", {
+    new = function(game)
+      local menu = mod.ui.ListMenu.new(game, "REGEN MUSIC", regenItems(game), {
+        onChoose = function(item) chooseRegen(game, item.value) end,
+        onCancel = function() end,
+        footer = "A REGEN\nB DONE",
+        rows = omniActive() and 16 or 6,
+      })
+      menu.g1rMusicScreen = "regen"
+      menu.isMenu = true
+      menu.screenId = "MusicImprovementRegen"
+      menu.isOpaque = true
+      menu.visible = true
+      return menu
+    end,
+  })
+
+  local function openRegen(game)
+    game = (type(game) == "table" and game.game) or game or readyGame
+    if hostIsGen3(game) then
+      local ui = gen3Ui and gen3Ui()
+      if not ui then return end
+      ui.openList(game, {
+        screenKind = "regen",
+        title = "REGEN MUSIC",
+        items = regenItems(game),
+        onChoose = function(item) chooseRegen(game, item.value) end,
+      })
+      return
+    end
+    mod.ui.push(game, "MusicImprovementRegen")
+  end
 
   mod.hooks:wrap("ui.options.rows", function(next, game, rows)
     local out = next(game, rows)
@@ -2234,9 +2427,12 @@ return function(mod)
           if state.pending then
             return string.format("PREPARING %d/%d", completed, total)
           end
-          return "PRESS A"
+          return "OPEN"
         end,
-        activate = function(g) regenerateCache((type(g) == "table" and g.game) or g) end,
+        activate = function(g)
+          local game = (type(g) == "table" and g.game) or g or readyGame
+          openRegen(game)
+        end,
       },
 
       {
@@ -2556,6 +2752,7 @@ return function(mod)
                 g4Gb = record.g4Gb,
                 n64Mix = record.n64Mix,
                 fm = record.fm,
+                fmGeneration = record.fmGeneration,
                 generation = record.generation,
                 version = record.version,
                 id = record.id,
@@ -2576,7 +2773,8 @@ return function(mod)
           and not tostring(id):match("^Music_Improved")
           and not tostring(id):match("^Music_Stock")
           and not isG4VariantId(id)
-          and not isN64VariantId(id) then
+          and not isN64VariantId(id)
+          and not isFMVariantId(id) then
         local variants = { { native = true, generation = hostGen, improved = false } }
         local base = baseImprovedVariant(id, hostGen)
         if base then variants[#variants + 1] = base end
@@ -2586,6 +2784,7 @@ return function(mod)
               candidate = record.candidate,
               improved = true,
               fm = true,
+              fmGeneration = record.fmGeneration,
               generation = record.generation,
               version = record.version,
               id = record.id,
@@ -2677,42 +2876,8 @@ return function(mod)
             })
           end
         else
-        local canonical = versions.canonicalGen3Label(label)
-        local group = versions.byLabel[canonical]
-        local nativeId = (group and group["gen" .. hostGen]) or canonical
-        if versions.mixAllowed(group, hostGen) and not g4Seen[nativeId] then
-          local variants = {}
-          for _, record in ipairs(variantMap[nativeId] or {}) do
-            if (record.g4Mix or record.g4Gb) and record.id then
-              variants[#variants + 1] = {
-                candidate = record.candidate,
-                g4Mix = record.g4Mix == true, g4Gb = record.g4Gb == true,
-                improved = true,
-                generation = record.generation or 3,
-                version = record.version, id = record.id,
-              }
-            end
-          end
-          if #variants == 0 then
-            for _, candidate in ipairs(g4CandidatesFor(nativeId, hostGen, group)) do
-              variants[#variants + 1] = {
-                candidate = candidate,
-                g4Mix = candidate.g4Mix == true, g4Gb = candidate.g4Gb == true,
-                improved = true,
-                generation = candidate.generation or 3,
-                version = candidate.version,
-              }
-            end
-          end
-          if #variants > 0 then
-            g4Seen[nativeId] = true
-            add({
-              name = versions.nameFor(label) .. " (G4)",
-              nativeId = nativeId,
-              variants = variants,
-            })
-          end
-        end
+          -- Mapped G4 songs already carry their G4/G4 GB variants in the
+          -- equivalent group's row; do not add a second "(G4)" row.
         end
       end
     end
@@ -2722,6 +2887,16 @@ return function(mod)
       local carrierId = songIds and next(songIds) and songIds[next(songIds)] or nil
       for _, song in ipairs(songs) do
         local rawName = tostring(song.name or song)
+        local mapped = false
+        if n64SongMap and n64SongMap.keyFor then
+          local key = n64SongMap.keyFor(rawName)
+          for _, alias in ipairs(key and n64SongMap.namesFor(key) or {}) do
+            if versions.byLabel[alias] then mapped = true break end
+          end
+        end
+        -- Mapped N64 songs already appear as variants in the equivalent
+        -- group's row; only unmapped imports get a separate row.
+        if not mapped then
         local nativeId = "_" .. rawName:gsub("[^%w]", "_")
         local candidate = {
           version = activeCacheGame, generation = hostGen,
@@ -2749,6 +2924,7 @@ return function(mod)
           nativeId = nativeId, playId = carrierId,
           variants = variants,
         })
+        end
       end
     end
     table.sort(entries, function(a, b)
@@ -2895,6 +3071,7 @@ return function(mod)
   local g3PeakStage = 0
   local g3PeakStages = { 44100 * 2, 44100 * 25 }
   local function logHarmony(file, format, ...)
+    if not harmonyLoggingEnabled then return end
     local line = string.format("music_improvement: " .. format, ...)
     mod.log:info("%s", line)
     if not mod.cache or type(mod.cache.read) ~= "function"

@@ -234,6 +234,12 @@ function M.describe(id, hostGeneration)
     kind, base, version = raw:match("^Music_(Stock)(.-)_([%w]+)$")
   end
   if not kind then
+    kind, base, version = raw:match("^Music_(G1FM)(.-)_([%w]+)$")
+  end
+  if not kind then
+    kind, base, version = raw:match("^Music_(G2FM)(.-)_([%w]+)$")
+  end
+  if not kind then
     kind, base, version = raw:match("^Music_(FM)(.-)_([%w]+)$")
   end
   if not kind then
@@ -252,16 +258,22 @@ function M.describe(id, hostGeneration)
     if source then generation = source.generation end
     local label = (kind == "Mix" and "MUS_" or "Music_") .. base
     local variant = kind == "Mix" and "g3_mix"
-      or kind == "FM" and "fm"
+      or kind == "G1FM" and "g1_fm"
+      or kind == "G2FM" and "g2_fm"
+      or kind == "FM" and (generation == 2 and "g2_fm" or "g1_fm")
       or ("g" .. tostring(generation) .. (kind == "Improved" and "_improved" or ""))
+    local fm = kind == "G1FM" or kind == "G2FM" or kind == "FM"
     return {
       generation = generation,
       name = M.nameFor(label),
       kind = kind == "Improved" and "Improved"
         or kind == "Stock" and "Stock"
-        or kind == "FM" and "FM" or "Mix",
+        or (kind == "G1FM" or kind == "G2FM" or kind == "FM") and "FM" or "Mix",
       mix = kind == "Mix",
-      fm = kind == "FM",
+      fm = fm,
+      fmGeneration = fm and (kind == "G2FM" and 2
+        or kind == "G1FM" and 1
+        or (generation == 2 and 2 or 1)) or nil,
       variant = variant,
       label = M.variantLabel(variant),
     }
@@ -359,9 +371,10 @@ end
 M.VARIANT_KINDS = {
   { key = "g1", label = "G1" },
   { key = "g1_improved", label = "G1E" },
+  { key = "g1_fm", label = "G1FM" },
   { key = "g2", label = "G2" },
   { key = "g2_improved", label = "G2E" },
-  { key = "fm", label = "FM" },
+  { key = "g2_fm", label = "G2FM" },
   { key = "g3", label = "G3" },
   { key = "g3_mix", label = "G3 Mix" },
   { key = "g4_mix", label = "G4 Mix" },
@@ -369,7 +382,7 @@ M.VARIANT_KINDS = {
   { key = "n64_mix", label = "N64 Mix" },
 }
 M.MENU_KINDS = M.VARIANT_KINDS
-M.ALTERNATIVE_KINDS = { "g1", "g1_improved", "g2", "g2_improved", "fm", "g3_mix", "g4_mix", "g4_gb", "n64_mix" }
+M.ALTERNATIVE_KINDS = { "g1", "g1_improved", "g1_fm", "g2", "g2_improved", "g2_fm", "g3_mix", "g4_mix", "g4_gb", "n64_mix" }
 
 local VARIANT_LABELS = {}
 for _, item in ipairs(M.VARIANT_KINDS) do VARIANT_LABELS[item.key] = item.label end
@@ -389,8 +402,18 @@ function M.variantKind(value, hostGeneration)
   if type(value) ~= "table" then return "g1" end
   local id = tostring(value.id or "")
   if value.fm or (value.candidate and value.candidate.fm)
-      or id:match("^Music_FM") then
-    return "fm"
+      or id:match("^Music_G[12]FM") then
+    local fmGeneration = value.fmGeneration
+      or (value.candidate and value.candidate.fmGeneration)
+      or tonumber(id:match("^Music_G(%d)FM"))
+    if not fmGeneration then
+      local version = id:match("_([%w]+)$")
+      local byVersion = version and M.BY_ID[version]
+      fmGeneration = byVersion and byVersion.generation
+        or (value.generation and tonumber(value.generation))
+        or (value.candidate and tonumber(value.candidate.generation))
+    end
+    return tonumber(fmGeneration) == 2 and "g2_fm" or "g1_fm"
   end
   if value.n64Mix or (value.candidate and value.candidate.n64Mix)
       or id:match("^Music_N64Mix") then
@@ -455,7 +478,8 @@ function M.qualityRank(kind, hostGeneration)
   if canonical == "g4_mix" then return 2, 0 end
   if canonical == "g4_gb" then return 2, 1 end
   if canonical == "n64_mix" then return 2, 2 end
-  if canonical == "fm" then return 2, 3 end
+  if canonical == "g1_fm" then return 2, tonumber(hostGeneration) == 1 and 0 or 3 end
+  if canonical == "g2_fm" then return 2, tonumber(hostGeneration) == 2 and 0 or 4 end
   local generation = tonumber(tostring(canonical):match("^g(%d)")) or 1
   local tier = tostring(canonical):match("improved") and 2 or 3
   return tier, generation == tonumber(hostGeneration) and 0 or 1
@@ -464,12 +488,16 @@ end
 function M.sortByQuality(records, hostGeneration)
   local out = {}
   for _, record in ipairs(records or {}) do out[#out + 1] = record end
+  local function fmKind(kind)
+    return tostring(kind):match("_fm$") ~= nil
+  end
   table.sort(out, function(a, b)
     local ak, bk = M.variantKind(a), M.variantKind(b)
     local at, ah = M.qualityRank(ak, hostGeneration)
     local bt, bh = M.qualityRank(bk, hostGeneration)
     if at ~= bt then return at < bt end
     if ah ~= bh then return ah < bh end
+    if fmKind(ak) ~= fmKind(bk) then return not fmKind(ak) end
     return ak < bk
   end)
   return out
