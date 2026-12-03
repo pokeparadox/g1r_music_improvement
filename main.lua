@@ -2870,7 +2870,7 @@ return function(mod)
       entries[#entries + 1] = entry
     end
     for _, group in ipairs(versions.EQUIVALENTS) do
-      local label = group["gen" .. hostGen]
+      local label = versions.rowLabel(group, hostGen)
       local allowed = true
       if group.hosts then
         allowed = false
@@ -2961,7 +2961,7 @@ return function(mod)
     for _, label in ipairs(mixSongList()) do
       local canonical = versions.canonicalGen3Label(label)
       local group = versions.byLabel[canonical]
-      local nativeId = (group and group["gen" .. hostGen]) or canonical
+      local nativeId = (group and versions.rowLabel(group, hostGen)) or canonical
       if versions.mixAllowed(group, hostGen) and not seen[nativeId] then
         local variants = {}
         for _, record in ipairs(variantMap[nativeId] or {}) do

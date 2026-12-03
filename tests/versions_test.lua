@@ -120,4 +120,61 @@ local enabled = V.filterEnabled(pool, {
 assert(#enabled == 2)
 assert(V.sortByQuality(enabled, 1)[1].id == "Music_ImprovedCities1_gold")
 
+-- Music Test rows: one canonical row per cross-game group, never duplicates.
+local function emittedRows(hostGeneration)
+  local labels, seen = {}, {}
+  for _, group in ipairs(V.EQUIVALENTS) do
+    local label = V.rowLabel(group, hostGeneration)
+    if label and not seen[label] then
+      seen[label] = true
+      labels[#labels + 1] = label
+    end
+  end
+  return labels
+end
+local function assertUniqueRows(hostGeneration)
+  local labels = emittedRows(hostGeneration)
+  local seen = {}
+  for _, label in ipairs(labels) do
+    if seen[label] then
+      error("duplicate Music Test row for host generation "
+        .. hostGeneration .. ": " .. tostring(label))
+    end
+    seen[label] = true
+  end
+  return labels
+end
+for _, hostGeneration in ipairs({ 1, 2, 3 }) do
+  assert(#assertUniqueRows(hostGeneration) > 0,
+    "host generation " .. hostGeneration .. " must emit Music Test rows")
+end
+
+-- Cross-game equivalents live in one canonical group and emit a single row.
+local function groupForValue(value)
+  for _, group in ipairs(V.EQUIVALENTS) do
+    for generation, label in pairs(group) do
+      if generation == "gen1" or generation == "gen2" or generation == "gen3" then
+        if label == value then return group end
+      end
+    end
+  end
+  return nil
+end
+local route1 = groupForValue("Music_Routes1")
+assert(route1, "Route 1 group must exist")
+assert(route1.gen1 and route1.gen2 and route1.gen3,
+  "Route 1 must unify G1/G2/G3 into one canonical group")
+local finalBattle = groupForValue("Music_FinalBattle")
+assert(finalBattle, "Champion Battle group must exist")
+assert(finalBattle.gen1 and finalBattle.gen2 and finalBattle.gen3,
+  "Champion Battle must unify G1/G2/G3 into one canonical group")
+
+-- Johto-origin songs keep one unified Music Test row on Gen1 hosts through
+-- the lowest-source fallback instead of splitting into standalone entries.
+local newBark = V.byLabel["Music_NewBarkTown"]
+assert(newBark, "New Bark Town group must exist")
+assert(V.rowLabel(newBark, 1) == "Music_NewBarkTown",
+  "Johto group must fall back to its unified row on Gen1 hosts")
+assert(V.rowLabel(newBark, 2) == "Music_NewBarkTown")
+
 print("versions ok")

@@ -38,8 +38,6 @@ M.EQUIVALENTS = {
   { gen1 = "Music_IntroBattle", gen3 = "MUS_INTRO_FIGHT", hosts = { "firered", "leafgreen" },
       hostSources = { firered = { "red" }, leafgreen = { "blue" } }, oneshot = true,
       name = "Intro Battle" },
-  { gen1 = "Music_Cities1", gen2 = "Music_ViridianCity", gen3 = "MUS_PEWTER",
-    name = "Pewter City" },
   { gen1 = "Music_Celadon", gen2 = "Music_CeladonCity", gen3 = "MUS_CELADON",
     name = "Celadon City" },
   { gen1 = "Music_Vermilion", gen2 = "Music_VermilionCity", gen3 = "MUS_VERMILLION",
@@ -188,6 +186,23 @@ end
 
 function M.labelFor(group, generation)
   return group and group[generation] or nil
+end
+
+-- Music Test row identity: one row per canonical group per host generation.
+-- Groups whose sources do not include the host generation (Johto-origin
+-- groups on a Gen1 host) fall back to their lowest available source so all
+-- cross-game variants stay grouped under a single row instead of splitting
+-- into standalone unmapped entries.
+function M.rowLabel(group, hostGeneration)
+  if type(group) ~= "table" then return nil end
+  local label = group["gen" .. tostring(hostGeneration)]
+  if label then return label end
+  if tonumber(hostGeneration) > 2 then return nil end
+  for _, generation in ipairs({ "gen2", "gen3" }) do
+    local fallback = group[generation]
+    if fallback then return fallback end
+  end
+  return nil
 end
 
 function M.pretty(label)
