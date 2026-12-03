@@ -105,7 +105,6 @@ return function(mod)
       end,
     })
   end
-  local n64ImportErrorLogged = false
   local n64MismatchLogged = false
   local function n64ImportReady()
     local st = n64Import and n64Import.status and n64Import.status()
@@ -2023,10 +2022,12 @@ return function(mod)
 
   local startPreparation
   local openGen3Progress
-  local function beginRegeneration(game)
+  local function beginRegeneration(game, force)
     settings = currentSettings()
-    settings.enabled = true
-    setModOption(game, "enabled", true)
+    if force then
+      settings.enabled = true
+      setModOption(game, "enabled", true)
+    end
     if state.progressInstance and game and game.stack then
       pcall(game.stack.pop, game.stack)
     end
@@ -2045,7 +2046,7 @@ return function(mod)
       mod.log:error("music_improvement: regeneration cancelled because old cache could not be cleared")
       return
     end
-    beginRegeneration(game)
+    beginRegeneration(game, true)
   end
 
   local function regenerateKinds(game, kinds)
@@ -2054,7 +2055,21 @@ return function(mod)
       mod.log:error("music_improvement: regeneration cancelled because selected cache could not be cleared")
       return
     end
-    beginRegeneration(game)
+    beginRegeneration(game, true)
+  end
+
+  -- Regen for anything that needs it: queue cache misses only, never clear.
+  local function regenMissing(game)
+    beginRegeneration(game, false)
+  end
+
+  -- Literally clears everything down and regenerates everything.
+  local function forcedRegenAll(game)
+    if not clearSongCache() then
+      mod.log:error("music_improvement: regeneration cancelled because old cache could not be cleared")
+      return
+    end
+    beginRegeneration(game, true)
   end
 
   local function writeCached(cacheId, def, key)
@@ -2473,72 +2488,6 @@ return function(mod)
     end,
   })
 
-  local function regenItems(game)
-    local hostGen = 1
-    if okGameVersion and GameVersion and GameVersion.generation then
-      hostGen = GameVersion.generation(cacheGameId(game or readyGame)) or hostGen
-    end
-    local items = { { label = "REGEN ALL", value = "all" } }
-    if hostGen <= 2 then
-      items[#items + 1] = { label = "G1/G2 CHIP", value = "chip" }
-    end
-    items[#items + 1] = { label = "G3 MIX", value = "mix" }
-    if g4Mix and g4Mix.available and g4Mix.available() then
-      items[#items + 1] = { label = "G4 MIX", value = "g4mix" }
-      items[#items + 1] = { label = "G4 GB", value = "g4gb" }
-    end
-    if n64ImportReady() then
-      items[#items + 1] = { label = "N64 MIX", value = "n64" }
-    end
-    if hostGen <= 2 then
-      items[#items + 1] = { label = "G1FM", value = "g1fm" }
-      items[#items + 1] = { label = "G2FM", value = "g2fm" }
-    end
-    return items
-  end
-
-  local function chooseRegen(game, key)
-    if state.pending then return end
-    if key == "all" then
-      regenerateCache(game)
-    else
-      regenerateKinds(game, { [key] = true })
-    end
-  end
-
-  mod.content.screens:register("MusicImprovementRegen", {
-    new = function(game)
-      local menu = mod.ui.ListMenu.new(game, "REGEN MUSIC", regenItems(game), {
-        onChoose = function(item) chooseRegen(game, item.value) end,
-        onCancel = function() end,
-        footer = "A REGEN\nB DONE",
-        rows = omniActive() and 16 or 6,
-      })
-      menu.g1rMusicScreen = "regen"
-      menu.isMenu = true
-      menu.screenId = "MusicImprovementRegen"
-      menu.isOpaque = true
-      menu.visible = true
-      return menu
-    end,
-  })
-
-  local function openRegen(game)
-    game = (type(game) == "table" and game.game) or game or readyGame
-    if hostIsGen3(game) then
-      local ui = gen3Ui and gen3Ui()
-      if not ui then return end
-      ui.openList(game, {
-        screenKind = "regen",
-        title = "REGEN MUSIC",
-        items = regenItems(game),
-        onChoose = function(item) chooseRegen(game, item.value) end,
-      })
-      return
-    end
-    mod.ui.push(game, "MusicImprovementRegen")
-  end
-
   mod.hooks:wrap("ui.options.rows", function(next, game, rows)
     local out = next(game, rows)
     if type(out) ~= "table" then return out end
@@ -2591,27 +2540,24 @@ return function(mod)
         end,
         activate = function(g)
           local game = (type(g) == "table" and g.game) or g or readyGame
-          openRegen(game)
+          regenMissing(game)
         end,
       },
 
       {
-        -- Gold groups options by id; use an AUDIO member so NDS IMPORT shows
-        -- on the same page as other music controls.
+        -- Literally clears everything down and regenerates everything.
         id = "sfxVol",
-        musicImprovementId = "music_improvement_nds_import",
-        label = "NDS IMPORT",
+        musicImprovementId = "music_improvement_forced_regen",
+        label = "FORCED REGEN ALL",
         value = function()
-          local st = ndsImport and ndsImport.status and ndsImport.status() or {}
-          if not st.available then return "MISSING" end
-          return string.format("READY %d", st.songCount or 0)
+          if state.pending then
+            return string.format("PREPARING %d/%d", completed, total)
+          end
+          return "OPEN"
         end,
         activate = function(g)
           local game = (type(g) == "table" and g.game) or g or readyGame
-          local st = ndsImport and ndsImport.status and ndsImport.status()
-          if not st or not st.available then return end
-          if g4Mix and g4Mix.refresh then pcall(g4Mix.refresh) end
-          beginRegeneration(game)
+          forcedRegenAll(game)
         end,
       },
 
@@ -2627,40 +2573,6 @@ return function(mod)
           else
             mod.ui.push(game, "MusicImprovementSources")
           end
-        end,
-      },
-
-      {
-        -- Stadium 2 audio is PCM-only; import status gates the N64 MIX row.
-        id = "sfxVol",
-        musicImprovementId = "music_improvement_n64_import",
-        label = "N64 IMPORT",
-        value = function()
-          local st = n64Import and n64Import.status and n64Import.status() or {}
-          if not st.available then
-            if st.error and not n64ImportErrorLogged then
-              n64ImportErrorLogged = true
-              mod.log:warn("music_improvement: N64 import unavailable: %s", tostring(st.error))
-            end
-            return st.error and "ERR" or "MISSING"
-          end
-          return string.format("READY %d", st.songCount or 0)
-        end,
-        activate = function(g)
-          local game = (type(g) == "table" and g.game) or g or readyGame
-          if n64Import and n64Import.install then
-            pcall(n64Import.install, { imports = mod.imports, cache = mod.cache })
-          end
-          if n64Mix and n64Mix.install then
-            pcall(n64Mix.install, {
-              g3Mix = g3Mix, n64 = n64Import, songMap = n64SongMap, cache = mod.cache,
-              versions = versions,
-              available = function()
-                return n64Import and n64Import.status and n64Import.status().available or false
-              end,
-            })
-          end
-          beginRegeneration(game)
         end,
       },
 

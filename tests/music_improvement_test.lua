@@ -786,10 +786,10 @@ T.eq(optionRows[3] and optionRows[3].musicImprovementId, "music_improvement_juke
   "Music Test is reachable from the visible options group")
 T.eq(optionRows[4] and optionRows[4].musicImprovementId, "music_improvement_regenerate",
   "cache regeneration is reachable from the visible options group")
-T.eq(optionRows[5] and optionRows[5].musicImprovementId, "music_improvement_nds_import",
-  "NDS import is reachable from the visible options group")
+T.eq(optionRows[5] and optionRows[5].musicImprovementId, "music_improvement_forced_regen",
+  "forced cache regeneration is reachable from the visible options group")
 T.eq(optionRows[5] and optionRows[5].id, "sfxVol",
-  "NDS import row belongs to the AUDIO options group")
+  "forced regeneration row belongs to the AUDIO options group")
 T.eq(optionRows[6] and optionRows[6].musicImprovementId, "music_improvement_sources",
   "source toggles are grouped in the visible options group")
 T.eq(optionRows[6] and optionRows[6].id, "musicVol",

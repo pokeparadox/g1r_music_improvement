@@ -58,8 +58,9 @@ This keeps the enhanced soundtrack consistent with the game's original audio arc
 ### 💾 Music Preparation and Caching
 - On first launch, choose whether to generate the enhanced music cache; choosing **NO** skips enhanced playback.
 - Enhanced arrangements are generated and cached after choosing **YES**.
-- The Options menu exposes the enhancement toggle, Music Test, and cache regeneration inside Audio options.
+- The Options menu exposes the enhancement toggle, Music Test, music source toggles, and cache regeneration inside Audio options.
 - Cached music can be regenerated through the mod options; regeneration removes only indexed generated files and known legacy song-cache filenames.
+- **REGEN MUSIC** regenerates only what the cache is missing (for example after a converter or version change); **FORCED REGEN ALL** clears the generated cache and regenerates everything.
 
 ### 🎼 Music Testing
 Includes a music testing/jukebox screen that allows available music tracks to be selected and played directly.
