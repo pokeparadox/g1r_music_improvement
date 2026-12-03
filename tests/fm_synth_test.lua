@@ -129,4 +129,20 @@ local tpcm = timed.extra.fm.pcm
 assert(tpcm.loopEndTick == 2 * 6 * 200, "note length drift")
 assert(tpcm.tempoTimeline[1].tempo == 38400, "PCM tick rate changed")
 
+-- Cached payloads share one bank instead of embedding sample bytes per song.
+local bank = F.bank()
+assert(type(bank) == "table" and bank == F.bank(), "bank must be memoized")
+local cachedPcm = F.cachePayload(pcm)
+assert(cachedPcm.samples == nil and cachedPcm.samplesBank == "fm")
+assert(cachedPcm.events == pcm.events)
+local cachedDef = F.cacheDefinition(battle)
+assert(cachedDef ~= battle and cachedDef.extra.fm.pcm.samples == nil)
+assert(cachedDef.extra.fm.pcm.samplesBank == "fm")
+assert(battle.extra.fm.pcm.samples[battle.arrangement[1]]
+  == bank[battle.arrangement[1]], "runtime def must keep its samples")
+local serialize = dofile("serialize.lua")
+assert(#serialize(cachedDef) < #serialize(battle), "cache definition must shrink")
+F.hydratePayload(cachedPcm)
+assert(cachedPcm.samples == bank, "hydrate must reuse the canonical bank")
+
 print("fm_synth ok")

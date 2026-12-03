@@ -1582,6 +1582,13 @@ return function(mod)
     if not chunk then return nil end
     local ok, def = pcall(chunk)
     if ok and type(def) == "table" and type(def.chip) == "table" then
+      if type(def.extra) == "table" and fmSynth and fmSynth.hydratePayload then
+        for _, spec in pairs(def.extra) do
+          if type(spec) == "table" and type(spec.pcm) == "table" then
+            fmSynth.hydratePayload(spec.pcm)
+          end
+        end
+      end
       local data = musicData()
       if type(data) ~= "table" or type(data.audio) ~= "table" then data = { audio = {} } end
       local valid, engine = pcall(ChipSynth.newEngine, data, def, { allowLoops = true })
@@ -2052,7 +2059,9 @@ return function(mod)
 
   local function writeCached(cacheId, def, key)
     if not serialize then return end
-    local okSer, bytes = pcall(serialize, def)
+    local source = fmSynth and fmSynth.cacheDefinition
+      and fmSynth.cacheDefinition(def) or def
+    local okSer, bytes = pcall(serialize, source)
     if not okSer or type(bytes) ~= "string" then return end
     local path = contentCachePath(bytes)
     if cacheFileExists(path) ~= true then

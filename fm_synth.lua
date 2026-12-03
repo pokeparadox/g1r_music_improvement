@@ -3,7 +3,7 @@
 -- decoded Gen1/Gen2 song onto the extra_audio PCM event pipeline.
 local M = {}
 
-M.version = "fm_v1"
+M.version = "fm_v2"
 
 M.sampleRate = 22050
 M.baseNote = 60
@@ -538,6 +538,45 @@ function M.convert(src, opts)
     loopStartTick = loopStartTick,
     loopEndTick = loopEndTick,
   }
+end
+
+-- One canonical rendered bank shared by every cached FM song.  Cache files
+-- store only the marker, not the sample bytes.
+function M.bank()
+  return samples()
+end
+
+function M.cachePayload(payload)
+  local copy = {}
+  for k, v in pairs(payload or {}) do copy[k] = v end
+  copy.samples = nil
+  copy.samplesBank = "fm"
+  return copy
+end
+
+function M.cacheDefinition(def)
+  local extra = type(def) == "table" and def.extra
+  local fm = type(extra) == "table" and extra.fm
+  local pcm = type(fm) == "table" and fm.pcm
+  if type(pcm) ~= "table" or type(pcm.samples) ~= "table" then return def end
+  local extraCopy = {}
+  for k, v in pairs(extra) do extraCopy[k] = v end
+  local fmCopy = {}
+  for k, v in pairs(fm) do fmCopy[k] = v end
+  fmCopy.pcm = M.cachePayload(pcm)
+  extraCopy.fm = fmCopy
+  local defCopy = {}
+  for k, v in pairs(def) do defCopy[k] = v end
+  defCopy.extra = extraCopy
+  return defCopy
+end
+
+function M.hydratePayload(payload)
+  if type(payload) == "table" and payload.samplesBank == "fm"
+      and type(payload.samples) ~= "table" then
+    payload.samples = samples()
+  end
+  return payload
 end
 
 return M
