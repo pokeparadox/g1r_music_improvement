@@ -459,7 +459,9 @@ function M.convert(src, opts)
     if not (hasLoop and startTick and period and period > 0) then
       placed[#placed + 1] = event
     else
-      if event.tick < loopStartTick then
+      -- A channel's loop body starts at its own resolved loop start; the
+      -- global loopStartTick is only the cross-channel PCM loop window.
+      if event.tick < startTick then
         placed[#placed + 1] = event
       end
       if event.tick >= startTick then
@@ -467,7 +469,7 @@ function M.convert(src, opts)
         local repetitions = math.max(1, math.floor(lcm / period + 0.5))
         for k = 0, repetitions - 1 do
           placed[#placed + 1] = {
-            tick = loopStartTick + localTick + period * k,
+            tick = startTick + localTick + period * k,
             gate = event.gate, track = event.track,
             key = event.key, sampleId = event.sampleId,
             pan = event.pan, vel = event.vel, volume = event.volume,

@@ -145,4 +145,30 @@ assert(#serialize(cachedDef) < #serialize(battle), "cache definition must shrink
 F.hydratePayload(cachedPcm)
 assert(cachedPcm.samples == bank, "hydrate must reuse the canonical bank")
 
+-- An earlier channel's loop body must not be placed twice when a later-starting
+-- channel pushes the global loop window past it (the G2FM AfterTheRivalFight
+-- repetition at the intro/loop boundary).
+local twoc = F.convert({
+  tempo = 256,
+  channels = {
+    channel(1, {
+      { notetype = { speed = 12, volume = 12 } }, { octave = 4 },
+      { pitch = 0, len = 4 }, { pitch = 4, len = 4 },
+      { loop = { count = 0, to = 5 } },
+    }),
+    channel(2, {
+      { notetype = { speed = 12, volume = 12 } }, { octave = 4 },
+      { pitch = 2, len = 8 }, { pitch = 5, len = 8 },
+      { loop = { count = 0, to = 5 } },
+    }),
+  },
+}, { label = "Music_Route1" })
+local twocTicks = {}
+for _, event in ipairs(twoc.extra.fm.pcm.events) do
+  if event.track == 1 then twocTicks[#twocTicks + 1] = event.tick end
+end
+table.sort(twocTicks)
+assert(#twocTicks == 2 and twocTicks[1] == 0 and twocTicks[2]
+  == 4 * 12 * 256, "loop body must not be duplicated by the global loop window")
+
 print("fm_synth ok")
