@@ -61,16 +61,32 @@ local NAMES = {
 -- Cross-game labels that should resolve to a Stadium 2 arrangement.  Only
 -- high-confidence matches are listed; the rest stay as generic SEQ_N64_XX.
 local ALIASES = {
-  [0x29] = { "Music_GymLeaderBattle", "Music_KantoGymBattle", "MUS_VS_GYM_LEADER" },
-  [0x2B] = { "Music_Gym", "MUS_GYM" },
-  [0x2C] = { "Music_FinalBattle", "Music_ChampionBattle", "MUS_VS_CHAMPION" },
-  [0x63] = { "Music_MeetRival", "Music_LookRival", "MUS_ENCOUNTER_RIVAL" },
+  -- Stadium 2 carries both Johto and Kanto gym-leader arrangements.
+  [0x29] = { "Music_JohtoGymBattle" },
+  [0x2C] = { "Music_JohtoGymBattle" },
+  [0x2A] = { "Music_ChampionBattle" },
+  [0x2B] = { "Music_KantoGymBattle", "Music_GymLeaderBattle", "MUS_VS_GYM_LEADER" },
+  -- Rival Battle (0x63) is the battle theme; Rival Theme (0x66) is the
+  -- overworld encounter.
+  [0x63] = { "Music_RivalBattle" },
   [0x64] = { "Music_RocketBattle" },
   [0x66] = { "Music_MeetRival", "Music_LookRival", "MUS_ENCOUNTER_RIVAL" },
   [0x2F] = { "Music_MeetProfOak", "Music_ProfOak", "MUS_OAK",
     "Music_OaksLab", "MUS_OAK_LAB" },
-  [0x4B] = { "Music_TitleScreen", "MUS_TITLE" },
+  -- Stadium 2's own title stays isolated from the Kanto/Johto title hubs
+  -- (Rule 0); it is reachable as the raw N64:SEQ_N64_4B entry instead.
   [0x6D] = { "Music_HallOfFame", "MUS_HALL_OF_FAME" },
+  [0x33] = { "Music_ChampionBattle" },
+  [0x4C] = { "Music_NewBarkTown" },
+  [0x4D] = { "Music_DefeatedTrainer" },
+  [0x4E] = { "Music_DefeatedGymLeader" },
+  [0x57] = { "Music_Evolution" },
+  [0x58] = { "MUS_EVOLVED" },
+  [0x65] = { "Music_JohtoTrainerBattle" },
+  [0x67] = { "Music_JohtoWildBattle" },
+  [0x6C] = { "Music_RocketTheme" },
+  [0x6E] = { "Music_KantoTrainerBattle" },
+  [0x6F] = { "Music_GameCorner" },
 }
 
 local function keyForIndex(index)

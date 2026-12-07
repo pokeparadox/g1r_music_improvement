@@ -85,6 +85,25 @@ assert(not V.mixAllowed(V.byLabel.Music_TitleScreen, 2), "GSC skips Mix title")
 assert(V.mixAllowed(V.byLabel.Music_PalletTown, 2), "mapped GSC songs keep Mix")
 assert(V.mixAllowed(V.byLabel.Music_KantoGymBattle, 2), "GSC Kanto tracks keep Mix")
 
+-- Rule 0: Kanto and Johto title screens are separate composition hubs even
+-- though both datasets label them Music_TitleScreen; never cross-link.
+local kantoTitle = V.byLabel.Music_TitleScreen
+local johtoTitle = V.groupForHost("Music_TitleScreen", 2)
+assert(johtoTitle and johtoTitle ~= kantoTitle, "title hubs must split per composition")
+assert(johtoTitle.gen2 == "Music_TitleScreen" and not johtoTitle.gen1,
+  "Johto title hub is GSC-only")
+assert(V.groupForHost("Music_TitleScreen", 1) == kantoTitle)
+assert(V.groupForHost("Music_TitleScreen", 3) == kantoTitle)
+assert(V.rowLabel(kantoTitle, 2) == nil, "Kanto title must not emit a GSC row")
+assert(V.rowLabel(johtoTitle, 1) == nil, "Johto title must not emit an RBY row")
+assert(V.rowLabel(johtoTitle, 2) == "Music_TitleScreen")
+assert(not V.mixAllowed(johtoTitle, 1))
+local gscTitles = V.candidates("Music_TitleScreen", 2, "gold", nil, true)
+assert(#gscTitles > 0, "GSC host must keep its own title candidates")
+for _, candidate in ipairs(gscTitles) do
+  assert(candidate.generation == 2, "GSC title must not offer Kanto variants")
+end
+
 local d = V.describe("Music_MixCities1_firered", 1)
 assert(d.generation == 3 and d.kind == "Mix" and d.mix)
 assert(d.variant == "g3_mix" and d.label == "G3 Mix")
@@ -164,10 +183,41 @@ local route1 = groupForValue("Music_Routes1")
 assert(route1, "Route 1 group must exist")
 assert(route1.gen1 and route1.gen2 and route1.gen3,
   "Route 1 must unify G1/G2/G3 into one canonical group")
-local finalBattle = groupForValue("Music_FinalBattle")
-assert(finalBattle, "Champion Battle group must exist")
-assert(finalBattle.gen1 and finalBattle.gen2 and finalBattle.gen3,
-  "Champion Battle must unify G1/G2/G3 into one canonical group")
+local blueChampion = groupForValue("Music_FinalBattle")
+assert(blueChampion, "Blue champion group must exist")
+assert(blueChampion.gen1 and blueChampion.gen3 and not blueChampion.gen2,
+  "Blue champion must stay separate from the Lance composition")
+local lanceChampion = groupForValue("Music_ChampionBattle")
+assert(lanceChampion, "Lance champion group must exist")
+assert(lanceChampion.gen2 and not lanceChampion.gen1 and not lanceChampion.gen3,
+  "Lance champion must stay separate from the Blue composition")
+
+-- Region-specific areas and battles are distinct compositions, not remixes.
+local safari = groupForValue("Music_SafariZone")
+local park = groupForValue("Music_NationalPark")
+assert(safari and safari.gen1 and safari.gen3 and not safari.gen2)
+assert(park and park.gen2 and not park.gen1 and not park.gen3)
+local tower = groupForValue("Music_PokemonTower")
+local tinTower = groupForValue("Music_TinTower")
+assert(tower and tower.gen1 and tower.gen3 and not tower.gen2)
+assert(tinTower and tinTower.gen2 and not tinTower.gen1 and not tinTower.gen3)
+local rocket = groupForValue("Music_RocketBattle")
+local trainer = groupForValue("Music_TrainerBattle")
+assert(rocket and rocket.gen2 and not rocket.gen1 and not rocket.gen3)
+assert(trainer and trainer.gen1 and trainer.gen3
+  and trainer.gen2 == "Music_KantoTrainerBattle",
+  "Trainer Battle keeps the Kanto arrangement")
+for _, label in ipairs({ "Music_JohtoWildBattle", "Music_JohtoTrainerBattle",
+    "Music_JohtoGymBattle", "Music_RivalBattle", "Music_JohtoWildBattleNight",
+    "Music_BugCatchingContest", "Music_LakeOfRage", "Music_RocketTheme" }) do
+  local group = groupForValue(label)
+  assert(group and group.gen2, label .. " must be a G2-only hub")
+end
+
+local victoryRoad = groupForValue("Music_VictoryRoad")
+assert(victoryRoad, "Victory Road group must exist")
+assert(victoryRoad.gen1 and victoryRoad.gen2 and victoryRoad.gen3,
+  "Victory Road must unify G1/G2/G3 into one canonical group")
 
 -- Johto-origin songs keep one unified Music Test row on Gen1 hosts through
 -- the lowest-source fallback instead of splitting into standalone entries.

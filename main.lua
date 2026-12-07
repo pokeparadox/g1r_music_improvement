@@ -1224,7 +1224,7 @@ return function(mod)
       end
     end
     local canonical = versions.canonicalGen3Label(nativeId)
-    local group = versions.byLabel[canonical]
+    local group = versions.groupForHost(canonical, hostGeneration)
     local label = group and group.gen3
       or (tostring(canonical):match("^MUS_") and canonical or nil)
     if g4CandidatesFor and group and versions.mixAllowed(group, hostGeneration) then
@@ -1277,7 +1277,7 @@ return function(mod)
           }
         end
       end
-      local group = versions.byLabel[nativeId]
+      local group = versions.groupForHost(nativeId, hostGeneration)
       if group then
         addFm(1, group.gen1)
         addFm(2, group.gen2)

@@ -6,7 +6,7 @@ local M = {}
 
 local IMPORT_ID = "hgss_nds"
 local CACHE_PATH = "hgss_nds_index.lua"
-local CACHE_VERSION = 4
+local CACHE_VERSION = 5
 local MAX_READ = 8 * 1024 * 1024
 local SCAN_CHUNK = 1024 * 1024
 local PREFERRED_SDAT = 0x6B3000
@@ -313,7 +313,10 @@ local function buildSongs(seqs, ssars, seqNames, ssarNames)
       -- sparse SEQ records are normal; skip unused slots
     else
     local name = seqNames[i]
-    if seq.player == 1 and not skippedName(name) then
+    -- player 1 = field BGM, 2 = music effects, 7 = battle/title/events;
+    -- player 0 is the pre-rendered PV stream.
+    if (seq.player == 1 or seq.player == 2 or seq.player == 7)
+        and not skippedName(name) then
       songs[#songs + 1] = {
         name = name,
         index = i - 1,
@@ -333,7 +336,7 @@ local function buildSongs(seqs, ssars, seqNames, ssarNames)
     local symbol = ssarNames[i]
     if symbol then
       for j, seq in ipairs(archive.sequences) do
-        if seq.player == 1 then
+        if seq.player == 1 or seq.player == 2 or seq.player == 7 then
           local subs = symbol.subs or {}
           local name = subs[j] or (j == 1 and symbol.name or nil)
           if not skippedName(name) then

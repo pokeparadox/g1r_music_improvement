@@ -13,14 +13,21 @@ assert(index("SEQ_N64_00") == 0)
 assert(index("SEQ_N64_0") == 0)
 assert(index("N64:SEQ_N64_4") == 4)
 assert(index("N64:SEQ_N64_41") == 0x29)
-assert(index("Music_GymLeaderBattle") == 0x29)
-assert(index("MUS_VS_GYM_LEADER") == 0x29)
-assert(index("Music_Gym") == 0x2B)
-assert(index("Music_FinalBattle") == 0x2C)
+assert(index("Music_JohtoGymBattle") == 0x2C)
+assert(index("Music_KantoGymBattle") == 0x2B)
+assert(index("Music_GymLeaderBattle") == 0x2B)
+assert(index("MUS_VS_GYM_LEADER") == 0x2B)
+assert(map.mappedSongFor("Music_Gym") == nil,
+  "Stadium 2 has no gym-building theme")
+assert(index("Music_ChampionBattle") == 0x33)
+assert(map.mappedSongFor("Music_FinalBattle") == nil,
+  "Stadium 2 champions use the Lance composition, not Blue's")
 assert(index("Music_MeetRival") == 0x66)
+assert(index("Music_RivalBattle") == 0x63)
 assert(index("Music_RocketBattle") == 0x64)
 assert(index("Music_OaksLab") == 0x2F)
-assert(index("N64:Music_TitleScreen") == 0x4B)
+assert(map.mappedSongFor("Music_TitleScreen") == nil,
+  "Stadium 2 title stays isolated from the Kanto/Johto title hubs (Rule 0)")
 assert(index("Music_HallOfFame") == 0x6D)
 assert(index("MUS_HALL_OF_FAME") == 0x6D)
 assert(map.mappedSongFor("SEQ_N64_137") == nil)
@@ -34,9 +41,9 @@ assert(map.nameForIndex(0x00) == "SEQ_N64_00")
 local names = map.namesFor("SEQ_N64_41")
 local found = false
 for _, name in ipairs(names) do
-  if name == "Music_GymLeaderBattle" then found = true end
+  if name == "Gym Leader Battle" or name == "Music_JohtoGymBattle" then found = true end
 end
-assert(found)
+assert(found, "unmapped raw N64 sequences stay raw")
 
 assert(versions.variantKind("Music_N64MixTitleScreen_red") == "n64_mix")
 assert(versions.variantKind({ id = "x", n64Mix = true }) == "n64_mix")

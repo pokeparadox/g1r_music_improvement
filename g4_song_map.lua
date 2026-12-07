@@ -10,50 +10,49 @@ local M = {}
 local GROUPS = {
   { key = "Music_TitleScreen", names = {
     "SEQ_GS_TITLE", "SEQ_GS_TITLE01", "SEQ_GS_P_TITLE", "SEQ_GS_P_TITLE01",
-    "SEQ_TITLE00", "SEQ_TITLE01",
   } },
   { key = "Music_BikeRiding", names = {
-    "SEQ_BICYCLE", "SEQ_GS_BICYCLE", "SEQ_GS_P_BICYCLE", "SEQ_PL_BICYCLE",
+    "SEQ_GS_BICYCLE", "SEQ_GS_P_BICYCLE",
   } },
   { key = "Music_Surfing", names = {
-    "SEQ_NAMINORI", "SEQ_GS_NAMINORI", "SEQ_GS_P_NAMINORI",
-    "SEQ_GS_NAMINORI_PHC",
+    "SEQ_GS_NAMINORI", "SEQ_GS_P_NAMINORI",
   } },
   { key = "Music_Gym", names = { "SEQ_GYM", "SEQ_GS_GYM", "SEQ_GS_P_GYM" } },
   { key = "Music_GameCorner", names = {
-    "SEQ_BLD_GAME", "SEQ_GS_GAME", "SEQ_GS_P_GAME",
+    "SEQ_GS_GAME", "SEQ_GS_P_GAME",
   } },
   { key = "Music_Pokecenter", names = { "SEQ_PC_01", "SEQ_PC_02" } },
   -- Kanto towns still named in the GSC dataset; HGSS GB Sounds scores.
   { key = "Music_PalletTown", names = {
-    "SEQ_TOWN05_N", "SEQ_TOWN05_D",
     "SEQ_GS_T_MASARA", "SEQ_GS_P_T_MASARA",
   } },
   { key = "Music_Cities1", names = {
-    "SEQ_CITY07_N", "SEQ_CITY07_D",
     "SEQ_GS_C_TOKIWA", "SEQ_GS_P_C_TOKIWA",
   } },
   { key = "Music_Vermilion", names = {
-    "SEQ_CITY09_N", "SEQ_CITY09_D",
     "SEQ_GS_C_KUCHIBA", "SEQ_GS_P_C_KUCHIBA",
   } },
   { key = "Music_Celadon", names = {
-    "SEQ_CITY10_N", "SEQ_CITY10_D",
     "SEQ_GS_C_TAMAMUSHI", "SEQ_GS_P_C_TAMAMUSHI",
   } },
   { key = "Music_Lavender", names = {
-    "SEQ_TOWN07_N", "SEQ_TOWN07_D",
     "SEQ_GS_T_CHION", "SEQ_GS_P_T_CHION",
   } },
+  -- Non-Kanto battle arrangements are the Johto compositions; the _KANTO
+  -- variants are RBY/GSC Kanto arrangements.
   { key = "Music_WildBattle", names = {
-    "SEQ_GS_VS_NORAPOKE", "SEQ_GS_VS_NORAPOKE_KANTO",
-    "SEQ_GS_P_VS_NORAPOKE", "SEQ_GS_P_VS_NORAPOKE_KANTO", "SEQ_BA_POKE",
+    "SEQ_GS_VS_NORAPOKE_KANTO", "SEQ_GS_P_VS_NORAPOKE_KANTO",
   } },
+  { key = "Music_JohtoWildBattle", names = { "SEQ_GS_VS_NORAPOKE" } },
   { key = "Music_TrainerBattle", names = {
-    "SEQ_GS_VS_TRAINER", "SEQ_GS_VS_TRAINER_KANTO",
-    "SEQ_GS_P_VS_TRAINER", "SEQ_GS_P_VS_TRAINER_KANTO", "SEQ_BA_TRAIN",
+    "SEQ_GS_VS_TRAINER_KANTO", "SEQ_GS_P_VS_TRAINER_KANTO",
   } },
-  { key = "Music_FinalBattle", names = {
+  { key = "Music_JohtoTrainerBattle", names = { "SEQ_GS_VS_TRAINER" } },
+  { key = "Music_JohtoGymBattle", names = { "SEQ_GS_VS_GYMREADER" } },
+  { key = "Music_GymLeaderBattle", names = { "SEQ_GS_VS_GYMREADER_KANTO" } },
+  { key = "Music_RivalBattle", names = { "SEQ_GS_VS_RIVAL" } },
+  { key = "Music_RocketBattle", names = { "SEQ_GS_VS_ROCKET" } },
+  { key = "Music_ChampionBattle", names = {
     "SEQ_GS_VS_CHAMP", "SEQ_GS_P_VS_CHAMP",
   } },
   { key = "MUS_VS_LEGEND", names = {
@@ -72,7 +71,7 @@ local GROUPS = {
     "SEQ_GS_WIN3", "SEQ_GS_P_WIN3", "SEQ_WINTGYM",
   } },
   { key = "Music_Evolution", names = {
-    "SEQ_GS_SHINKA", "SEQ_GS_P_SHINKA", "SEQ_SHINKA",
+    "SEQ_GS_SHINKA", "SEQ_GS_P_SHINKA",
   } },
   { key = "MUS_EVOLVED", names = { "SEQ_ME_SHINKAOME" } },
   { key = "MUS_LEVEL_UP", names = { "SEQ_ME_LVUP" } },
@@ -87,14 +86,17 @@ local GROUPS = {
     "SEQ_GS_D_CHAMPROAD", "SEQ_GS_CHAMPROAD", "SEQ_GS_P_D_CHAMPROAD",
     "SEQ_GS_P_CHAMPROAD", "SEQ_D_LEAGUE", "SEQ_D_CROAD",
   } },
-  { key = "Music_SafariZone", names = {
-    "SEQ_D_SAFARI", "SEQ_GS_SAFARI_ROAD", "SEQ_GS_SAFARI_HOUSE",
-    "SEQ_GS_SAFARI_FIELD", "SEQ_GS_P_SAFARI_ROAD", "SEQ_GS_P_SAFARI_HOUSE",
-    "SEQ_GS_P_SAFARI_FIELD",
+  -- HGSS Safari Zone is a Johto-original area, so it has no G1/FRLG hub.
+  -- National Park also backs Viridian Forest.
+  { key = "Music_NationalPark", names = {
+    "SEQ_GS_D_KOUEN", "SEQ_GS_D_TOKIWANOMORI3",
   } },
-  -- Placeholder used by the generic town family until a concrete GBA song id
-  -- is assigned; harmless because G4 candidates require g3Mix.has as well.
-  { key = "MUS_TOWN", names = { "SEQ_TOWN01_D", "SEQ_TOWN01_N" } },
+  { key = "Music_TinTower", names = { "SEQ_GS_TO_SUZU" } },
+  { key = "Music_LakeOfRage", names = { "SEQ_GS_D_LAKE" } },
+  { key = "Music_SSAnne", names = { "SEQ_GS_SSAqua" } },
+  { key = "Music_RuinsOfAlphInterior", names = { "SEQ_GS_R_16_01" } },
+  { key = "Music_RuinsOfAlphRadio", names = { "SEQ_GS_R_17_01" } },
+  { key = "Music_DragonsDen", names = { "SEQ_GS_D_MOUNT1" } },
 
   -- Johto GB Sounds scores, named after their Japanese locations. These are
   -- the HGSS arrangements equivalent to the GSC dataset tunes.

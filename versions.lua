@@ -32,9 +32,14 @@ M.EQUIVALENTS = {
     name = "Pallet Town" },
   { gen1 = "Music_Cities1", gen2 = "Music_ViridianCity", gen3 = "MUS_PEWTER",
     name = "Viridian City" },
-  { gen1 = "Music_TitleScreen", gen3 = "MUS_TITLE", hosts = { "firered", "leafgreen" },
+  -- Title screens are per-composition hubs (Rule 0).  G1 and G2 datasets both
+  -- label their title Music_TitleScreen, but the Kanto and Johto themes are
+  -- different compositions and must never cross-map.
+  { gen1 = "Music_TitleScreen", gen3 = "MUS_TITLE", titleGeneration = 1,
+      hosts = { "firered", "leafgreen" },
       hostSources = { firered = { "red" }, leafgreen = { "blue" } },
       name = "Title Screen" },
+  { gen2 = "Music_TitleScreen", titleGeneration = 2, name = "Title Screen" },
   { gen1 = "Music_IntroBattle", gen3 = "MUS_INTRO_FIGHT", hosts = { "firered", "leafgreen" },
       hostSources = { firered = { "red" }, leafgreen = { "blue" } }, oneshot = true,
       name = "Intro Battle" },
@@ -62,14 +67,19 @@ M.EQUIVALENTS = {
     name = "Trainer Battle" },
   { gen1 = "Music_WildBattle", gen2 = "Music_KantoWildBattle", gen3 = "MUS_VS_WILD",
     name = "Wild Battle" },
-  { gen1 = "Music_FinalBattle", gen2 = "Music_ChampionBattle", gen3 = "MUS_VS_CHAMPION",
-    name = "Champion Battle" },
+  -- Blue (RBY/FRLG) and Lance (GSC/HGSS) are different compositions.
+  { gen1 = "Music_FinalBattle", gen3 = "MUS_VS_CHAMPION",
+    name = "Champion Battle (Blue)" },
+  { gen2 = "Music_ChampionBattle", name = "Champion Battle (Lance)" },
   { gen1 = "Music_MeetRival", gen2 = "Music_LookRival", gen3 = "MUS_ENCOUNTER_RIVAL",
     name = "Rival Encounter" },
-  { gen1 = "Music_TrainerBattle", gen2 = "Music_RocketBattle", gen3 = "MUS_VS_TRAINER",
-    name = "Team Rocket Battle" },
-  { gen1 = "Music_MeetEvilTrainer", gen2 = "Music_LookRocket", gen3 = "MUS_ENCOUNTER_ROCKET",
-    name = "Team Rocket Encounter" },
+  { gen2 = "Music_RocketBattle", name = "Team Rocket Battle" },
+  { gen1 = "Music_MeetEvilTrainer", gen3 = "MUS_ENCOUNTER_ROCKET", name = "Evil Trainer" },
+  { gen2 = "Music_LookRocket", gen3 = "MUS_ENCOUNTER_ROCKET", name = "Rocket Encounter" },
+  { gen2 = "Music_RocketTheme", name = "Rocket Theme" },
+  { gen1 = "Music_VictoryRoad", gen2 = "Music_VictoryRoad", gen3 = "MUS_VICTORY_ROAD",
+    name = "Victory Road" },
+  { gen2 = "Music_LakeOfRage", name = "Lake of Rage" },
   { gen1 = "Music_Dungeon1", gen2 = "Music_MtMoon", gen3 = "MUS_MT_MOON",
     name = "Mt. Moon" },
   { gen1 = "Music_Dungeon2", gen2 = "Music_UnionCave", name = "Union Cave" },
@@ -87,8 +97,8 @@ M.EQUIVALENTS = {
     name = "Game Corner" },
   { gen1 = "Music_SSAnne", gen2 = "Music_SSAqua", gen3 = "MUS_SS_ANNE",
     name = "S.S. Anne" },
-  { gen1 = "Music_PokemonTower", gen2 = "Music_TinTower", gen3 = "MUS_POKE_TOWER",
-    name = "Pokemon Tower" },
+  { gen1 = "Music_PokemonTower", gen3 = "MUS_POKE_TOWER", name = "Pokemon Tower" },
+  { gen2 = "Music_TinTower", name = "Tin Tower" },
   { gen1 = "Music_CinnabarMansion", gen3 = "MUS_POKE_MANSION",
     name = "Pokemon Mansion" },
 
@@ -108,10 +118,25 @@ M.EQUIVALENTS = {
   { gen1 = "Music_JigglypuffSong", gen2 = "Music_PokemonLullaby", gen3 = "MUS_JIGGLYPUFF",
     name = "Jigglypuff Song" },
 
-  { gen1 = "Music_SafariZone", gen2 = "Music_NationalPark", gen3 = "MUS_SAFARI_ZONE",
-    name = "Safari Zone" },
+  { gen1 = "Music_SafariZone", gen3 = "MUS_SAFARI_ZONE", name = "Safari Zone" },
+  -- HGSS's park arrangement also backs Viridian Forest.
+  { gen2 = "Music_NationalPark", name = "National Park" },
+
+  -- G1 standalone merges into their composition hubs.
+  { gen1 = "Music_PokeFluteChannel", gen2 = "Music_PokeFluteChannel", gen3 = "MUS_POKE_FLUTE", name = "Poke Flute" },
+  { gen2 = "Music_SuccessfulCapture", gen3 = "MUS_CAUGHT", name = "Captured Mon" },
+  { gen1 = "Music_ShowMeAround", gen3 = "MUS_FOLLOW_ME", name = "Follow Me" },
+  { gen1 = "Music_LookYoungster", gen3 = "MUS_ENCOUNTER_BOY", name = "Look Boy" },
+  { gen1 = "Music_LookLass", gen3 = "MUS_ENCOUNTER_GIRL", name = "Look Girl" },
+  { gen1 = "Music_LookHiker", gen3 = "MUS_ENCOUNTER_HIKER", name = "Look Hiker" },
+  { gen2 = "Music_LookPokemaniac", name = "Look Pokemaniac" },
+  { gen2 = "Music_LookBeauty", name = "Look Beauty" },
+  { gen2 = "Music_LookMysticalMan", name = "Look Mystical Man" },
+  { gen2 = "Music_LookOfficer", name = "Look Officer" },
+  { gen2 = "Music_LookKimonoGirl", name = "Look Kimono Girl" },
+  { gen2 = "Music_LookSage", name = "Look Sage" },
   { gen1 = "Music_SilphCo", gen3 = "MUS_SILPH", name = "Silph Co." },
-  { gen2 = "Music_Evolution", gen3 = "MUS_EVOLUTION", name = "Evolution" },
+  { gen1 = "Music_Evolution", gen2 = "Music_Evolution", gen3 = "MUS_EVOLUTION", name = "Evolution" },
 
   -- Johto-only GSC tunes remixed in HGSS. Gen2-only so G4 Mix attaches to the
   -- native GSC id on GSC hosts instead of exposing raw G4:SEQ_* labels.
@@ -124,6 +149,33 @@ M.EQUIVALENTS = {
   { gen2 = "Music_Route26", name = "Route 26" },
   { gen2 = "Music_Route29", name = "Route 29" },
   { gen2 = "Music_Route30", name = "Route 30" },
+  -- Johto battles are distinct from the Kanto variants above.
+  { gen2 = "Music_JohtoWildBattle", name = "Johto Wild Battle" },
+  { gen2 = "Music_JohtoTrainerBattle", name = "Johto Trainer Battle" },
+  { gen2 = "Music_JohtoGymBattle", name = "Johto Gym Leader Battle" },
+  { gen2 = "Music_RivalBattle", name = "Johto Rival Battle" },
+  { gen2 = "Music_JohtoWildBattleNight", name = "Johto Wild Battle Night" },
+  { gen2 = "Music_BugCatchingContest", name = "Bug Catching Contest" },
+  { gen2 = "Music_AfterTheRivalFight", name = "After The Rival Fight" },
+  { gen2 = "Music_ContestResults", name = "Contest Results" },
+  { gen2 = "Music_DancingHall", name = "Dancing Hall" },
+  { gen2 = "Music_DragonsDen", name = "Dragons Den" },
+  { gen2 = "Music_Lighthouse", name = "Lighthouse" },
+  { gen2 = "Music_MagnetTrain", name = "Magnet Train" },
+  { gen2 = "Music_Mom", name = "Mom" },
+  { gen2 = "Music_MtMoonSquare", name = "Mt. Moon Square" },
+  { gen2 = "Music_PokemonChannel", name = "Pokemon Channel" },
+  { gen2 = "Music_PokemonMarch", name = "Pokemon March" },
+  { gen2 = "Music_ProfOaksPokemonTalk", name = "Professor Oak's Pokemon Talk" },
+  { gen2 = "Music_RuinsOfAlphInterior", name = "Ruins of Alph Interior" },
+  { gen2 = "Music_RuinsOfAlphRadio", name = "Ruins of Alph Radio" },
+  { gen2 = "Music_SproutTower", name = "Sprout Tower" },
+  { gen2 = "Music_Route36", name = "Route 36" },
+  { gen2 = "Music_MainMenu", name = "Main Menu" },
+  { gen2 = "Music_PostCredits", name = "Post Credits" },
+  { gen2 = "Music_GoldSilverOpening", name = "Gold Silver Opening" },
+  { gen2 = "Music_GoldSilverOpening2", name = "Gold Silver Opening 2" },
+  { gen2 = "Music_RocketHideout", name = "Team Rocket Base" },
 }
 
 M.byLabel = {}
@@ -134,6 +186,14 @@ for _, group in ipairs(M.EQUIVALENTS) do
       M.byLabel[label] = group
     end
   end
+end
+
+-- Title-screen hubs only apply to their own host generations (Rule 0): Kanto
+-- on RBY/FRLG (Gen1/Gen3 hosts), Johto on GSC (Gen2 host).  Never cross-link.
+local TITLE_HOSTS = { [1] = { [1] = true, [3] = true }, [2] = { [2] = true } }
+local function hostGenerationsFor(group)
+  if type(group) ~= "table" or not group.titleGeneration then return nil end
+  return TITLE_HOSTS[group.titleGeneration]
 end
 
 -- Emerald embeds the whole FRLG score as MUS_RG_*; RSE also ship two GSC
@@ -184,6 +244,23 @@ function M.groupFor(label)
   return M.byLabel[M.canonicalGen3Label(label)]
 end
 
+-- Resolve a native label to the group valid on a host generation.  Only the
+-- shared-label title screens differ per generation (Rule 0); every other
+-- label keeps its single canonical group.
+function M.groupForHost(label, hostGeneration)
+  local group = M.byLabel[M.canonicalGen3Label(label)]
+  local allowed = hostGenerationsFor(group)
+  if not allowed then return group end
+  if allowed[tonumber(hostGeneration)] then return group end
+  for _, candidate in ipairs(M.EQUIVALENTS) do
+    local candidateAllowed = hostGenerationsFor(candidate)
+    if candidateAllowed and candidateAllowed[tonumber(hostGeneration)] then
+      return candidate
+    end
+  end
+  return group
+end
+
 function M.labelFor(group, generation)
   return group and group[generation] or nil
 end
@@ -195,6 +272,8 @@ end
 -- into standalone unmapped entries.
 function M.rowLabel(group, hostGeneration)
   if type(group) ~= "table" then return nil end
+  local allowed = hostGenerationsFor(group)
+  if allowed and not allowed[tonumber(hostGeneration)] then return nil end
   local label = group["gen" .. tostring(hostGeneration)]
   if label then return label end
   if tonumber(hostGeneration) > 2 then return nil end
@@ -310,7 +389,7 @@ end
 -- `available(version, label)` filters to imported datasets that actually carry
 -- the song.  Host version is excluded so "shuffle" never picks itself.
 function M.candidates(label, hostGeneration, hostVersion, available, includeGen3)
-  local group = M.byLabel[label]
+  local group = M.groupForHost(label, hostGeneration)
   if not group then return {} end
   local out = {}
   local allowedSources = nil
@@ -347,9 +426,11 @@ function M.candidates(label, hostGeneration, hostVersion, available, includeGen3
 end
 
 -- G3 Mix on Gen1/Gen2 only when group has native equivalent for that host.
--- GSC's Kanto tracks have gen2 keys and stay eligible; Title Screen has no
--- gen2 key, so FR/LG mix must not replace the GSC title screen.
+-- Title screens are strict per-composition hubs (Rule 0), so a Kanto/Johto
+-- title group never allows Mix on the other generation's hosts.
 function M.mixAllowed(group, hostGeneration)
+  local allowed = hostGenerationsFor(group)
+  if allowed and not allowed[tonumber(hostGeneration)] then return false end
   if hostGeneration == 3 then return true end
   return group ~= nil and group["gen" .. hostGeneration] ~= nil
 end

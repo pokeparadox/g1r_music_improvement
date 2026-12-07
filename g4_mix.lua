@@ -158,8 +158,12 @@ local function isMusicSong(song)
   local name = song.name
   if type(name) ~= "string" or not name:match("^SEQ_") then return false end
   if name:match("^SEQ_SE_") or name:match("^SEQ_PV") then return false end
+  -- player 1 = field BGM, 2 = music effects, 7 = battle/title/events;
+  -- player 0 is the pre-rendered PV stream.
   local player = tonumber(song.player)
-  if player and player > 1 then return false end
+  if player and player ~= 0 and player ~= 1 and player ~= 2 and player ~= 7 then
+    return false
+  end
   return true
 end
 

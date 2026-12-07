@@ -11,11 +11,14 @@ local realSongMap = require("g4_song_map")
 -- Prefer the normal BGM sequence over the GB Sounds arrangement when both
 -- exist; GB Sounds remains available as a raw G4 song.
 for _, pair in ipairs({
-  { "Music_BikeRiding", "SEQ_BICYCLE" },
-  { "Music_Surfing", "SEQ_NAMINORI" },
+  { "Music_BikeRiding", "SEQ_GS_BICYCLE" },
+  { "Music_Surfing", "SEQ_GS_NAMINORI" },
   { "Music_Gym", "SEQ_GYM" },
-  { "Music_GameCorner", "SEQ_BLD_GAME" },
-  { "Music_SafariZone", "SEQ_D_SAFARI" },
+  { "Music_GameCorner", "SEQ_GS_GAME" },
+  { "Music_JohtoWildBattle", "SEQ_GS_VS_NORAPOKE" },
+  { "Music_WildBattle", "SEQ_GS_VS_NORAPOKE_KANTO" },
+  { "Music_JohtoTrainerBattle", "SEQ_GS_VS_TRAINER" },
+  { "Music_ChampionBattle", "SEQ_GS_VS_CHAMP" },
 }) do
   local names = realSongMap.namesFor(pair[1])
   assert(names and names[1] == pair[2], pair[1] .. " must prefer normal BGM")
