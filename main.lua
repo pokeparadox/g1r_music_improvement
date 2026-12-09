@@ -256,6 +256,52 @@ return function(mod)
   end
   loadUserSongMappings()
 
+  -- Raw source -> canonical hub overrides. Kept outside generated `songs/` cache
+  -- files so regeneration and mod updates do not discard user edits.
+  local songMapping = loadModFile("song_mapping.lua")
+  if songMapping then
+    songMapping.custom = { g1 = {}, g2 = {}, g3 = {}, g4 = {}, n64 = {} }
+    songMapping.loadCustom = function()
+      if songMapping.customLoaded then return end
+      songMapping.customLoaded = true
+      if not (mod.cache and type(mod.cache.read) == "function") then return end
+      local ok, source = pcall(mod.cache.read, mod.cache, "custom_song_map.lua")
+      if not ok or type(source) ~= "string" or source == "" then return end
+      local chunk = load(source, "@custom_song_map.lua")
+      local okMap, value = chunk and pcall(chunk)
+      if okMap and type(value) == "table" then
+        for sourceKey, bindings in pairs(value) do
+          if sourceKey ~= "userHubs" and type(songMapping.custom[sourceKey]) == "table" and type(bindings) == "table" then songMapping.custom[sourceKey] = bindings end
+        end
+        if type(value.userHubs) == "table" then songMapping.load(value) end
+      end
+    end
+    songMapping.persistCustom = function()
+      if not (mod.cache and type(mod.cache.write) == "function") then return end
+      local lines = { "return {" }
+      for _, source in ipairs({ "g1", "g2", "g3", "g4", "n64" }) do
+        lines[#lines + 1] = "  " .. source .. " = {"
+        local keys = {}
+        for raw in pairs(songMapping.custom[source]) do keys[#keys + 1] = raw end
+        table.sort(keys)
+        for _, raw in ipairs(keys) do lines[#lines + 1] = string.format("    [%q] = %q,", raw, songMapping.custom[source][raw]) end
+        lines[#lines + 1] = "  },"
+      end
+      lines[#lines + 1] = "  userHubs = {"
+      local hubIndexes = {}
+      for idx in pairs(songMapping.userHubs or {}) do hubIndexes[#hubIndexes + 1] = idx end
+      table.sort(hubIndexes)
+      for _, idx in ipairs(hubIndexes) do
+        lines[#lines + 1] = string.format("    [%q] = %q,", idx, songMapping.userHubs[idx])
+      end
+      lines[#lines + 1] = "  },"
+      lines[#lines + 1] = "}"
+      pcall(mod.cache.write, mod.cache, "custom_song_map.lua", table.concat(lines, "\n") .. "\n")
+    end
+    songMapping.persistCustom()
+    songMapping.loadCustom()
+  end
+
   local function currentSettings()
     return {
       enabled = optionBool("enabled", true),
@@ -2535,65 +2581,168 @@ return function(mod)
     end,
   })
 
-  local function mappingItems(game)
-    local items = {}
-    for _, entry in ipairs(musicTestEntries(game)) do
-      local key = musicMenu.mappingKeyFor(entry)
-      if key then
-        local initialKey = entry.variants[1] and musicMenu.versionKey(entry.variants[1]) or ""
-        local variant = musicMenu.select(entry, initialKey) or entry.variants[1]
-        items[#items + 1] = {
-          label = entry.name,
-          entry = entry,
-          nativeId = key,
-          variant = variant,
-          versionKey = musicMenu.versionKey(variant),
-          right = musicMenu.rightText(variant),
-        }
-      end
+  songMapping.mappingSource = function(game)
+    local gen = hostIsGen3(game) and 3 or hostGeneration()
+    return gen == 1 and "g1" or gen == 2 and "g2" or "g3"
+  end
+  songMapping.buildModel = function(game)
+    local extras = { g1 = {}, g2 = {} }
+    local source = songMapping.mappingSource(game)
+    local list = extras[source]
+    if not list then
+      list = {}
+      extras[source] = list
+    end
+    for _, id in ipairs(musicIds(game)) do list[#list + 1] = id end
+    local model = songMapping.build(versions.EQUIVALENTS, g4SongMap, n64SongMap, g3SongIds, extras)
+    return songMapping.apply(model, songMapping.custom)
+  end
+  songMapping.masterItems = function(game)
+    songMapping.model = songMapping.buildModel(game)
+    local items = { { label = "+ NEW CANONICAL HUB", newHub = true, right = "" } }
+    for _, hub in ipairs((songMapping.model and songMapping.model.hubs) or {}) do
+      items[#items + 1] = { label = hub.name, hub = hub, right = songMapping.coverage(hub) }
     end
     return items
+  end
+  songMapping.detailItems = function(hub)
+    local items = {}
+    for _, source in ipairs(songMapping.SOURCES) do
+      local binding = hub.bindings[source.key]
+      items[#items + 1] = { label = source.label, source = source.key,
+        raw = binding and binding.id or nil, right = binding and songMapping.friendly(binding.name) or "UNMAPPED" }
+    end
+    return items
+  end
+  songMapping.commit = function(hub, source, raw)
+    if not (hub and source and raw) then return end
+    songMapping.bind(songMapping.model, hub, source, raw)
+    songMapping.custom[source][raw] = hub.key
+    for oldRaw, key in pairs(songMapping.custom[source]) do
+      if key == hub.key and oldRaw ~= raw then songMapping.custom[source][oldRaw] = nil end
+    end
+    songMapping.persistCustom()
+  end
+  songMapping.clearBinding = songMapping.clear
+  songMapping.clear = function(hub, source)
+    local binding = hub and hub.bindings[source]
+    if binding then songMapping.custom[source][binding.id] = nil end
+    songMapping.clearBinding(hub, source)
+    songMapping.persistCustom()
+  end
+
+  local mappingApi = {}
+  mappingApi.sourceLabel = function(source)
+    for _, s in ipairs(songMapping.SOURCES) do
+      if s.key == source then return s.label end
+    end
+    return tostring(source or "")
+  end
+  mappingApi.toast = function(text)
+    toast.text = tostring(text)
+    toast.until_ = os.clock() + 2.5
+  end
+  mappingApi.stopPreview = function(game)
+    if hostIsGen3(game) then
+      local A = audio3()
+      if A and A.stopAll then pcall(A.stopAll) end
+    else
+      pcall(function() require("src.core.Music").stop() end)
+    end
+  end
+  mappingApi.preview = function(game, source, raw)
+    if not songMapping or not songMapping.model then return end
+    local nativeId = raw
+    if source ~= "g3" then
+      for _, h in ipairs(songMapping.model.hubs) do
+        if h.bindings[source] and h.bindings[source].id == raw then nativeId = h.key break end
+      end
+    end
+    local variant = chooseVariant(nativeId)
+    if variant then
+      musicTestPlay(game, { entry = { nativeId = nativeId }, variant = variant })
+    end
   end
 
   mod.content.screens:register("MusicImprovementMapping", {
     new = function(game)
-      local okItems, items = pcall(mappingItems, game)
-      if not okItems or type(items) ~= "table" then items = {} end
-      if #items == 0 then items[1] = { label = "(NO SONGS)" } end
-      local menu = mod.ui.ListMenu.new(game, "MUSIC MAPPING", items, {
-        onChoose = function() end,
-        onCancel = function() end,
-        footer = "L/R VARIATION\nA MAP+PLAY  B BACK",
-        rows = omniActive() and 16 or 5,
-      })
-      menu.g1rMusicScreen = "mapping"
-      local baseUpdate = menu.update
-      menu.update = function(self, dt)
-        local input = self.game and self.game.input
-        local item = self.items and self.items[self.index]
-        if input and item and item.entry then
-          if input:wasPressed("a") then
-            local variant = item.variant
-            local key = item.nativeId
-            if variant and variant.id and not variant.native then
-              userSongVariants[key] = variant.id
-              persistUserSongMappings()
-            else
-              userSongVariants[key] = nil
-              persistUserSongMappings()
-            end
-            musicTestPlay(game, item)
+      local items = songMapping.masterItems(game)
+      local menu = mod.ui.ListMenu.new(game, "SONG MAPPING", items, {
+        onChoose = function(item)
+          if not (item and (item.hub or item.newHub)) then return end
+          if item.newHub then
+            songMapping.hub = songMapping.createHub("Custom Hub")
+            songMapping.model = songMapping.buildModel(game)
+            mod.ui.push(game, "MusicImprovementMappingDetail")
             return
           end
-          if input:wasPressed("left") or input:wasPressed("l")
-              or input:wasPressed("right") or input:wasPressed("r") then
-            local dir = (input:wasPressed("left") or input:wasPressed("l")) and -1 or 1
-            local variant = musicMenu.cycle(item.entry, item.versionKey, dir)
-            if variant then
-              item.variant = variant
-              item.versionKey = musicMenu.versionKey(variant)
-              item.right = musicMenu.rightText(variant)
-              musicTestPlay(game, item)
+          songMapping.hub = item.hub
+          mod.ui.push(game, "MusicImprovementMappingDetail")
+        end,
+        footer = "A EDIT  B BACK", rows = omniActive() and 16 or 5,
+      })
+      menu.g1rMusicScreen = "mapping"
+      return menu
+    end,
+  })
+  mod.content.screens:register("MusicImprovementMappingDetail", {
+    new = function(game)
+      local hub = songMapping.hub or (songMapping.model and songMapping.model.hubs[1])
+      local menu
+      menu = mod.ui.ListMenu.new(game, hub and hub.name or "SONG MAPPING", songMapping.detailItems(hub), {
+        onChoose = function(item)
+          if not (item and item.raw) then return end
+          local oldHubName = nil
+          local oldBinding = hub.bindings[item.source]
+          if oldBinding and oldBinding.id ~= item.raw then
+            for _, h in ipairs((songMapping.model and songMapping.model.hubs) or {}) do
+              if h ~= hub and h.bindings[item.source] and h.bindings[item.source].id == item.raw then
+                oldHubName = h.name
+              end
+            end
+          end
+          songMapping.commit(hub, item.source, item.raw)
+          mappingApi.stopPreview(game)
+          item.preview = nil
+          item.right = songMapping.friendly(item.raw)
+          local msg = string.format("Bound %s -> %s", mappingApi.sourceLabel(item.source), item.raw)
+          mappingApi.toast(oldHubName and (msg .. "  Unbound " .. tostring(oldHubName)) or msg)
+          mappingApi.preview(game, item.source, item.raw)
+        end,
+        onSelectKey = function(item)
+          if not (item and item.source) then return end
+          songMapping.clear(hub, item.source)
+          mappingApi.stopPreview(game)
+          menu.items = songMapping.detailItems(hub)
+          mappingApi.toast(string.format("Cleared %s mapping", mappingApi.sourceLabel(item.source)))
+        end,
+        onCancel = function()
+          mappingApi.stopPreview(game)
+        end,
+        footer = "L/R PREVIEW  A BIND  SELECT CLEAR  B BACK", rows = omniActive() and 16 or 5,
+      })
+      menu.g1rMusicScreen = "mapping_detail"
+      local selfRef = menu
+      local baseUpdate = menu.update
+      menu.update = function(self, dt)
+        local input, items = self.game and self.game.input, self.items or {}
+        local item = items[self.index]
+        if input and item then
+          if input:wasPressed("select") then
+            if menu.onSelectKey then menu.onSelectKey(item, menu) end
+            return
+          end
+          if input:wasPressed("left") or input:wasPressed("l") or input:wasPressed("right") or input:wasPressed("r") then
+            local pool, index = songMapping.model.pool[item.source] or {}, 0
+            if #pool > 0 then
+              for i, value in ipairs(pool) do if value.id == item.raw then index = i break end end
+              local dir = (input:wasPressed("left") or input:wasPressed("l")) and -1 or 1
+              index = ((index - 1 + dir) % #pool) + 1
+              local value = pool[index]
+              item.raw = value.id
+              item.right = songMapping.friendly(value.name)
+              item.preview = (hub.bindings[item.source] == nil or hub.bindings[item.source].id ~= value.id)
+              return mappingApi.preview(game, item.source, value.id)
             end
             return
           end
@@ -2705,6 +2854,7 @@ return function(mod)
           else
             mod.ui.push(game, "MusicImprovementMapping")
           end
+          return true
         end,
       },
 
@@ -3254,48 +3404,65 @@ return function(mod)
     return menu
   end
 
+  local openGen3MappingDetail
   openGen3Mapping = function(game)
     local ui = gen3Ui()
     if not ui then return false end
-    local items = mappingItems(game)
-    if #items == 0 then items[1] = { label = "(NO SONGS)" } end
-    local menu
-    menu = ui.openList(game, {
-      screenKind = "mapping",
-      title = "MUSIC MAPPING",
-      items = items,
-      visible = omniActive() and 16 or nil,
-      stayOpen = true,
-      hint = { "L/R VARIATION", "A MAP+PLAY  B BACK" },
+    return ui.openList(game, {
+      screenKind = "mapping", title = "SONG MAPPING", items = songMapping.masterItems(game),
+      visible = omniActive() and 16 or nil, stayOpen = true,
+      hint = { "A EDIT", "B BACK" },
       onChoose = function(item)
-        if not (item and item.entry) then return end
-        local variant, key = item.variant, item.nativeId
-        if variant and variant.id and not variant.native then
-          userSongVariants[key] = variant.id
-        else
-          userSongVariants[key] = nil
-        end
-        persistUserSongMappings()
-        musicTestPlay(game, item)
-      end,
-      onCycle = function(item, dir)
-        local variant = musicMenu.cycle(item.entry, item.versionKey, dir)
-        if variant then
-          item.variant = variant
-          item.versionKey = musicMenu.versionKey(variant)
-          item.right = musicMenu.rightText(variant)
-          musicTestPlay(game, item)
-        end
-      end,
-      onCancel = function()
-        local A = audio3()
-        if A and A.stopAll then pcall(A.stopAll) end
+        if item and item.hub then songMapping.hub = item.hub; openGen3MappingDetail(game) end
       end,
     })
-    if menu and items[1] and items[1].entry then
-      musicTestPlay(game, items[1])
-    end
-    return menu
+  end
+  openGen3MappingDetail = function(game)
+    local ui, hub = gen3Ui(), songMapping.hub
+    if not (ui and hub) then return false end
+    return ui.openList(game, {
+      screenKind = "mapping_detail", title = hub.name, items = songMapping.detailItems(hub),
+      visible = omniActive() and 16 or nil, stayOpen = true,
+      hint = { "L/R PREVIEW", "A BIND  SELECT CLEAR  B BACK" },
+      onChoose = function(item)
+        if not (item and item.raw) then return end
+        local oldHubName = nil
+        local oldBinding = hub.bindings[item.source]
+        if oldBinding and oldBinding.id ~= item.raw then
+          for _, h in ipairs((songMapping.model and songMapping.model.hubs) or {}) do
+            if h ~= hub and h.bindings[item.source] and h.bindings[item.source].id == item.raw then
+              oldHubName = h.name
+            end
+          end
+        end
+        songMapping.commit(hub, item.source, item.raw)
+        mappingApi.stopPreview(game)
+        item.preview = nil
+        item.right = songMapping.friendly(item.raw)
+        local msg = string.format("Bound %s -> %s", mappingApi.sourceLabel(item.source), item.raw)
+        mappingApi.toast(oldHubName and (msg .. "  Unbound " .. tostring(oldHubName)) or msg)
+        mappingApi.preview(game, item.source, item.raw)
+      end,
+      onCycle = function(item, dir)
+        local pool, index = songMapping.model.pool[item.source] or {}, 0
+        if not item or #pool == 0 then return end
+        for i, value in ipairs(pool) do if value.id == item.raw then index = i break end end
+        index = ((index - 1 + dir) % #pool) + 1
+        local value = pool[index]
+        item.raw = value.id
+        item.right = songMapping.friendly(value.name)
+        item.preview = (hub.bindings[item.source] == nil or hub.bindings[item.source].id ~= value.id)
+        mappingApi.preview(game, item.source, value.id)
+      end,
+      onSelect = function(item)
+        if not item then return end
+        songMapping.clear(hub, item.source)
+        mappingApi.stopPreview(game)
+        openGen3MappingDetail(game)
+        mappingApi.toast(string.format("Cleared %s mapping", mappingApi.sourceLabel(item.source)))
+      end,
+      onCancel = function() mappingApi.stopPreview(game); openGen3Mapping(game) end,
+    })
   end
 
   local function openGen3Confirm(game)

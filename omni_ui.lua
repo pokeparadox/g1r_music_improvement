@@ -99,7 +99,7 @@ function M.draw(game, state, w, h, theme)
   end
 
   if kind ~= "confirm" and kind ~= "jukebox" and kind ~= "sources"
-      and kind ~= "mapping" then return false end
+      and kind ~= "mapping" and kind ~= "mapping_detail" then return false end
   safe(Layout.drawText, tostring(state.title or ""), pad, pad, {
     font = "heading", color = t.heading,
   })
