@@ -78,4 +78,14 @@ function M.cycle(entry, versionKey, dir)
   return M.select(entry, keys[index])
 end
 
+-- Mapping editor row key: the gameplay-native song id an entry stands for.
+-- Raw G4/N64 sequence ids are addressed through their carrier instead, so
+-- those entries stay preview-only in the mapping editor.
+function M.mappingKeyFor(entry)
+  local id = entry and entry.nativeId or nil
+  if type(id) ~= "string" or id == "" then return nil end
+  if id:match("^_") or id:match("^N64:") or id:match("^G4:") then return nil end
+  return id
+end
+
 return M

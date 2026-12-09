@@ -47,12 +47,13 @@ function M.openList(game, opts)
   end
 
   local function drawText(text, x, y, colors)
+    text = tostring(text or "")
     if F then
-      pcall(F.draw, text, x, y, { colors = colors or F.COLOR.WHITE })
-    else
-      love.graphics.setColor(1, 1, 1, 1)
-      love.graphics.print(text, x, y)
+      local ok = pcall(F.draw, text, x, y, { colors = colors or F.COLOR.WHITE })
+      if ok then return end
     end
+    love.graphics.setColor(1, 1, 1, 1)
+    love.graphics.print(text, x, y)
   end
 
   local function textWidth(text)

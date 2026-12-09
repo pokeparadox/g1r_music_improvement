@@ -794,6 +794,15 @@ T.eq(optionRows[6] and optionRows[6].musicImprovementId, "music_improvement_sour
   "source toggles are grouped in the visible options group")
 T.eq(optionRows[6] and optionRows[6].id, "musicVol",
   "source row belongs to the AUDIO options group")
+local mappingOptionRow
+for _, row in ipairs(optionRows) do
+  if row.musicImprovementId == "music_improvement_mapping" then
+    mappingOptionRow = row
+    break
+  end
+end
+T.eq(mappingOptionRow and mappingOptionRow.id, "musicVol",
+  "mapping row belongs to the AUDIO options group")
 local mixSongsRow
 for _, row in ipairs(optionRows) do
   if row.musicImprovementId == "music_improvement_mix_songs" then
@@ -939,6 +948,80 @@ if gbaMenu and gbaMenu.items[1] then
 end
 pcall(GbaStack.pop, "music_improvement_menu")
 gbaRun.release()
+
+-- ------- in-game music variation mapping editor
+
+local mappingScreen = run.loader.content.screens:get("MusicImprovementMapping")
+T.eq(type(mappingScreen and mappingScreen.new), "function",
+  "music variation mapping screen is registered")
+local mappingMenu = mappingScreen and mappingScreen.new(run.data)
+T.eq(mappingMenu ~= nil, true, "music variation mapping menu opens")
+local mappingList = mappingMenu and mappingMenu.items or {}
+local mappingFirst
+for _, item in ipairs(mappingList) do
+  if item.entry then mappingFirst = item break end
+end
+T.eq(mappingFirst ~= nil, true, "mapping menu lists base songs with entries")
+T.eq(mappingFirst ~= nil and mappingFirst.nativeId ~= nil, true,
+  "mapping rows target gameplay-native song ids")
+T.eq(mappingFirst ~= nil and type(mappingFirst.nativeId) == "string"
+  and not mappingFirst.nativeId:find("^_"), true,
+  "mapping rows never use raw G4 ids")
+T.eq(#mappingList > 0, true, "mapping menu lists at least one song")
+
+local mappingRow = mappingOptionRow
+T.eq(mappingRow ~= nil, true, "music variation mapping is reachable from options")
+T.eq(type(mappingRow and mappingRow.activate), "function",
+  "music variation mapping options row activates the editor")
+T.eq(pcall(mappingRow and mappingRow.activate, { save = { version = "firered" } }), true,
+  "music variation mapping options row opens")
+
+local mappingCycleItem
+if mappingMenu then
+  for _, item in ipairs(mappingMenu.items) do
+    if item.entry and item.entry.variants and #item.entry.variants > 1 then
+      mappingCycleItem = item
+      break
+    end
+  end
+end
+T.eq(mappingCycleItem ~= nil, true, "mapping menu has a multi-variant entry")
+if mappingMenu and mappingCycleItem then
+  mappingMenu.items = { mappingCycleItem }
+  mappingMenu.index = 1
+  local mapGame = {
+    data = run.data,
+    save = { version = "gold" },
+    input = { wasPressed = function() return false end },
+  }
+  local pressed = {}
+  mapGame.input = { wasPressed = function(_, key) return pressed[key] == true end }
+  mappingMenu.game = mapGame
+  for _, key in ipairs({ "l", "r", "left", "right" }) do
+    pressed[key] = true
+    local before = mappingCycleItem.right
+    mappingMenu:update(0)
+    T.eq(mappingCycleItem.right ~= before, true,
+      "mapping L/R cycles the selected variation")
+    pressed[key] = nil
+  end
+
+  local playedIds = {}
+  local realPlay = MusicModule.play
+  MusicModule.play = function(data, id, loop, ctx)
+    playedIds[#playedIds + 1] = id
+    return true
+  end
+  local pressedMap = {}
+  mapGame.input = { wasPressed = function(_, key) return pressedMap[key] == true end }
+  pressedMap["a"] = true
+  mappingMenu:update(0)
+  pressedMap["a"] = nil
+  MusicModule.play = realPlay
+  T.eq(#playedIds > 0, true, "mapping A plays the selected variation")
+  T.eq(playedIds[1], mappingCycleItem.variant.id or mappingCycleItem.entry.nativeId,
+    "mapping A plays the selected variation")
+end
 
 -- FireRed's first-run prompt waits until the boot/recap sequence is over.
 local mainSource = run.loader.fs.read("mods/g1r_music_improvement/main.lua")

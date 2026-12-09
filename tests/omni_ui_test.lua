@@ -108,6 +108,17 @@ eq(titleCall.args[2], 8, "title x")
 eq(titleCall.args[3], 8, "title y")
 
 clear(calls)
+local mapping = {
+  g1rMusicScreen = "mapping",
+  title = "MUSIC MAPPING",
+  items = { { label = "Pallet Town", right = "G4 MIX" } },
+  index = 1,
+  footer = "L/R VARIATION\nA MAP+PLAY  B BACK",
+}
+eq(m.draw(nil, mapping, 240, 160), true, "mapping draw")
+eq(hasCall(calls, "drawCard") ~= nil, true, "mapping card")
+
+clear(calls)
 local sources = {
   g1rMusicScreen = "sources",
   title = "MUSIC SOURCES",

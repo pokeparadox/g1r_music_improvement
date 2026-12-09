@@ -224,6 +224,38 @@ return function(mod)
     return tostring(value) ~= "0" and tostring(value) ~= "false"
   end
 
+  -- Per-user song variation mappings: gameplay-native song id -> improved
+  -- variant id to play.  Empty means "use the automatic mapping"; entries here
+  -- override the default version choice per user and can be corrected in-game.
+  local userSongVariants = {}
+  local userSongMappingsLoaded = false
+  local function persistUserSongMappings()
+    if not mod.cache or type(mod.cache.write) ~= "function" then return end
+    local keys = {}
+    for key in pairs(userSongVariants) do keys[#keys + 1] = key end
+    table.sort(keys)
+    local lines = {}
+    for _, key in ipairs(keys) do
+      lines[#lines + 1] = key .. "=" .. tostring(userSongVariants[key])
+    end
+    pcall(mod.cache.write, mod.cache, "song_mappings",
+      #lines > 0 and table.concat(lines, "\n") .. "\n" or "")
+  end
+  local function loadUserSongMappings()
+    if userSongMappingsLoaded then return end
+    userSongMappingsLoaded = true
+    if not (mod.cache and type(mod.cache.read) == "function") then return end
+    local okRead, raw = pcall(mod.cache.read, mod.cache, "song_mappings")
+    if not okRead or type(raw) ~= "string" or #raw == 0 then return end
+    for line in raw:gmatch("[^\r\n]+") do
+      local key, value = line:match("^(.-)=(.*)$")
+      if key and value ~= "" and not userSongVariants[key] then
+        userSongVariants[key] = value
+      end
+    end
+  end
+  loadUserSongMappings()
+
   local function currentSettings()
     return {
       enabled = optionBool("enabled", true),
@@ -1613,6 +1645,21 @@ return function(mod)
 
   local function chooseVariant(nativeId)
     local s = currentSettings()
+    local pinned = userSongVariants[nativeId]
+    if pinned then
+      local list = variantMap[nativeId]
+      local key
+      if list then
+        for _, record in ipairs(list) do
+          if tostring(record.id or "") == tostring(pinned) then
+            key = record.key
+            break
+          end
+        end
+      end
+      lastVariant[nativeId] = key or pinned
+      return pinned
+    end
     local list = variantMap[nativeId]
     if not list or #list == 0 then return nil end
     local eligible = versions.filterEnabled(list, s.alt)
@@ -2365,7 +2412,7 @@ return function(mod)
 
   -- Forward declarations: the jukebox registration and rows hook run before
   -- the helpers below are defined, but their closures execute later.
-  local hostIsGen3, openGen3Jukebox, gen3SongIds
+  local hostIsGen3, openGen3Jukebox, openGen3Mapping, gen3SongIds
   local musicTestEntries, musicTestItems, musicTestPlay
 
   -- jukebox screen
@@ -2488,6 +2535,75 @@ return function(mod)
     end,
   })
 
+  local function mappingItems(game)
+    local items = {}
+    for _, entry in ipairs(musicTestEntries(game)) do
+      local key = musicMenu.mappingKeyFor(entry)
+      if key then
+        local initialKey = entry.variants[1] and musicMenu.versionKey(entry.variants[1]) or ""
+        local variant = musicMenu.select(entry, initialKey) or entry.variants[1]
+        items[#items + 1] = {
+          label = entry.name,
+          entry = entry,
+          nativeId = key,
+          variant = variant,
+          versionKey = musicMenu.versionKey(variant),
+          right = musicMenu.rightText(variant),
+        }
+      end
+    end
+    return items
+  end
+
+  mod.content.screens:register("MusicImprovementMapping", {
+    new = function(game)
+      local okItems, items = pcall(mappingItems, game)
+      if not okItems or type(items) ~= "table" then items = {} end
+      if #items == 0 then items[1] = { label = "(NO SONGS)" } end
+      local menu = mod.ui.ListMenu.new(game, "MUSIC MAPPING", items, {
+        onChoose = function() end,
+        onCancel = function() end,
+        footer = "L/R VARIATION\nA MAP+PLAY  B BACK",
+        rows = omniActive() and 16 or 5,
+      })
+      menu.g1rMusicScreen = "mapping"
+      local baseUpdate = menu.update
+      menu.update = function(self, dt)
+        local input = self.game and self.game.input
+        local item = self.items and self.items[self.index]
+        if input and item and item.entry then
+          if input:wasPressed("a") then
+            local variant = item.variant
+            local key = item.nativeId
+            if variant and variant.id and not variant.native then
+              userSongVariants[key] = variant.id
+              persistUserSongMappings()
+            else
+              userSongVariants[key] = nil
+              persistUserSongMappings()
+            end
+            musicTestPlay(game, item)
+            return
+          end
+          if input:wasPressed("left") or input:wasPressed("l")
+              or input:wasPressed("right") or input:wasPressed("r") then
+            local dir = (input:wasPressed("left") or input:wasPressed("l")) and -1 or 1
+            local variant = musicMenu.cycle(item.entry, item.versionKey, dir)
+            if variant then
+              item.variant = variant
+              item.versionKey = musicMenu.versionKey(variant)
+              item.right = musicMenu.rightText(variant)
+              musicTestPlay(game, item)
+            end
+            return
+          end
+        end
+        return baseUpdate(self, dt)
+      end
+      return menu
+    end,
+  })
+
   mod.hooks:wrap("ui.options.rows", function(next, game, rows)
     local out = next(game, rows)
     if type(out) ~= "table" then return out end
@@ -2576,15 +2692,49 @@ return function(mod)
         end,
       },
 
+      {
+        -- Audio group membership is keyed by id on Gen1/2 options screens.
+        id = "musicVol",
+        musicImprovementId = "music_improvement_mapping",
+        label = "MUSIC MAPPING",
+        value = function() return "OPEN" end,
+        activate = function(g)
+          local game = (type(g) == "table" and g.game) or g or readyGame
+          if hostIsGen3(game) then
+            openGen3Mapping(game)
+          else
+            mod.ui.push(game, "MusicImprovementMapping")
+          end
+        end,
+      },
+
     }
     if type(mod.ui.insertAfter) == "function" then
       local anchor = "SOUND"
       for _, row in ipairs(musicRows) do
-        mod.ui.insertAfter(out, anchor, row)
+        local duplicate = false
+        for _, existing in ipairs(out) do
+          if existing and existing.musicImprovementId == row.musicImprovementId then
+            duplicate = true
+            break
+          end
+        end
+        if not duplicate then
+          mod.ui.insertAfter(out, anchor, row)
+        end
         anchor = row.label
       end
     else
-      for _, row in ipairs(musicRows) do out[#out + 1] = row end
+      for _, row in ipairs(musicRows) do
+        local duplicate = false
+        for _, existing in ipairs(out) do
+          if existing and existing.musicImprovementId == row.musicImprovementId then
+            duplicate = true
+            break
+          end
+        end
+        if not duplicate then out[#out + 1] = row end
+      end
     end
     return out
   end)
@@ -3084,6 +3234,50 @@ return function(mod)
         and { "L/R VARIANT", "A PLAY  B BACK" }
         or { "LEFT/RIGHT VARIANT", "A PLAY  B BACK" },
       onChoose = function(item) musicTestPlay(game, item) end,
+      onCycle = function(item, dir)
+        local variant = musicMenu.cycle(item.entry, item.versionKey, dir)
+        if variant then
+          item.variant = variant
+          item.versionKey = musicMenu.versionKey(variant)
+          item.right = musicMenu.rightText(variant)
+          musicTestPlay(game, item)
+        end
+      end,
+      onCancel = function()
+        local A = audio3()
+        if A and A.stopAll then pcall(A.stopAll) end
+      end,
+    })
+    if menu and items[1] and items[1].entry then
+      musicTestPlay(game, items[1])
+    end
+    return menu
+  end
+
+  openGen3Mapping = function(game)
+    local ui = gen3Ui()
+    if not ui then return false end
+    local items = mappingItems(game)
+    if #items == 0 then items[1] = { label = "(NO SONGS)" } end
+    local menu
+    menu = ui.openList(game, {
+      screenKind = "mapping",
+      title = "MUSIC MAPPING",
+      items = items,
+      visible = omniActive() and 16 or nil,
+      stayOpen = true,
+      hint = { "L/R VARIATION", "A MAP+PLAY  B BACK" },
+      onChoose = function(item)
+        if not (item and item.entry) then return end
+        local variant, key = item.variant, item.nativeId
+        if variant and variant.id and not variant.native then
+          userSongVariants[key] = variant.id
+        else
+          userSongVariants[key] = nil
+        end
+        persistUserSongMappings()
+        musicTestPlay(game, item)
+      end,
       onCycle = function(item, dir)
         local variant = musicMenu.cycle(item.entry, item.versionKey, dir)
         if variant then
