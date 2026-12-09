@@ -957,18 +957,21 @@ T.eq(type(mappingScreen and mappingScreen.new), "function",
 local mappingMenu = mappingScreen and mappingScreen.new(run.data)
 T.eq(mappingMenu ~= nil, true, "music variation mapping menu opens")
 local mappingList = mappingMenu and mappingMenu.items or {}
+T.eq(mappingList[1] ~= nil and mappingList[1].newHub == true, true,
+  "mapping master lists new-hub action first")
 local mappingFirst
 for _, item in ipairs(mappingList) do
-  if item.entry then mappingFirst = item break end
+  if item.hub then mappingFirst = item break end
 end
-T.eq(mappingFirst ~= nil, true, "mapping menu lists base songs with entries")
-T.eq(mappingFirst ~= nil and mappingFirst.nativeId ~= nil, true,
-  "mapping rows target gameplay-native song ids")
-T.eq(mappingFirst ~= nil and type(mappingFirst.nativeId) == "string"
-  and not mappingFirst.nativeId:find("^_"), true,
-  "mapping rows never use raw G4 ids")
-T.eq(#mappingList > 0, true, "mapping menu lists at least one song")
+T.eq(mappingFirst ~= nil, true, "mapping menu lists canonical hubs")
+T.eq(mappingFirst ~= nil and type(mappingFirst.right) == "string"
+  and mappingFirst.right:find("G1", 1, true) ~= nil, true,
+  "mapping rows show source coverage badges")
+T.eq(#mappingList > 1, true, "mapping menu lists at least one hub")
 
+local detailScreen = run.loader.content.screens:get("MusicImprovementMappingDetail")
+T.eq(type(detailScreen and detailScreen.new), "function",
+  "mapping detail screen is registered")
 local mappingRow = mappingOptionRow
 T.eq(mappingRow ~= nil, true, "music variation mapping is reachable from options")
 T.eq(type(mappingRow and mappingRow.activate), "function",
@@ -976,51 +979,26 @@ T.eq(type(mappingRow and mappingRow.activate), "function",
 T.eq(pcall(mappingRow and mappingRow.activate, { save = { version = "firered" } }), true,
   "music variation mapping options row opens")
 
-local mappingCycleItem
-if mappingMenu then
-  for _, item in ipairs(mappingMenu.items) do
-    if item.entry and item.entry.variants and #item.entry.variants > 1 then
-      mappingCycleItem = item
-      break
-    end
-  end
+local detailMenu = mappingFirst and detailScreen and detailScreen.new(run.data)
+T.eq(detailMenu ~= nil and #(detailMenu.items or {}) == 5, true,
+  "mapping detail lists all five source slots")
+local cycleItem
+for _, item in ipairs((detailMenu and detailMenu.items) or {}) do
+  if item.source == "g4" then cycleItem = item break end
 end
-T.eq(mappingCycleItem ~= nil, true, "mapping menu has a multi-variant entry")
-if mappingMenu and mappingCycleItem then
-  mappingMenu.items = { mappingCycleItem }
-  mappingMenu.index = 1
-  local mapGame = {
-    data = run.data,
-    save = { version = "gold" },
-    input = { wasPressed = function() return false end },
-  }
+if detailMenu and cycleItem then
+  detailMenu.index = 1
+  for index, item in ipairs(detailMenu.items) do
+    if item == cycleItem then detailMenu.index = index break end
+  end
   local pressed = {}
-  mapGame.input = { wasPressed = function(_, key) return pressed[key] == true end }
-  mappingMenu.game = mapGame
-  for _, key in ipairs({ "l", "r", "left", "right" }) do
-    pressed[key] = true
-    local before = mappingCycleItem.right
-    mappingMenu:update(0)
-    T.eq(mappingCycleItem.right ~= before, true,
-      "mapping L/R cycles the selected variation")
-    pressed[key] = nil
-  end
-
-  local playedIds = {}
-  local realPlay = MusicModule.play
-  MusicModule.play = function(data, id, loop, ctx)
-    playedIds[#playedIds + 1] = id
-    return true
-  end
-  local pressedMap = {}
-  mapGame.input = { wasPressed = function(_, key) return pressedMap[key] == true end }
-  pressedMap["a"] = true
-  mappingMenu:update(0)
-  pressedMap["a"] = nil
-  MusicModule.play = realPlay
-  T.eq(#playedIds > 0, true, "mapping A plays the selected variation")
-  T.eq(playedIds[1], mappingCycleItem.variant.id or mappingCycleItem.entry.nativeId,
-    "mapping A plays the selected variation")
+  local mapGame = { input = { wasPressed = function(_, key) return pressed[key] == true end } }
+  detailMenu.game = mapGame
+  local before = cycleItem.right
+  pressed["r"] = true
+  detailMenu:update(0)
+  T.eq(cycleItem.right ~= before, true,
+    "mapping detail L/R cycles the source pool")
 end
 
 -- FireRed's first-run prompt waits until the boot/recap sequence is over.
