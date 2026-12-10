@@ -77,6 +77,13 @@ function M.build(equivalents, g4, n64, g3ids, extras)
   return model
 end
 
+function M.resolvePoolName(model, source, raw)
+  for _, item in ipairs(((model and model.pool and model.pool[source]) or {})) do
+    if item.id == raw then return item.name or raw end
+  end
+  return raw
+end
+
 function M.apply(model, overrides)
   for _, hub in ipairs(model.hubs) do hub.bindings = copy(hub.bindings) end
   for source, bindings in pairs(overrides or {}) do
@@ -86,7 +93,7 @@ function M.apply(model, overrides)
           if hub.bindings[source] and hub.bindings[source].id == raw then hub.bindings[source] = nil end
         end
         local hub = model.byKey[key]
-        if hub then hub.bindings[source] = { id = raw, name = raw } end
+        if hub then hub.bindings[source] = { id = raw, name = M.resolvePoolName(model, source, raw) } end
       end
     end
   end
@@ -98,7 +105,7 @@ function M.bind(model, hub, source, raw)
   for _, other in ipairs(model.hubs) do
     if other.bindings[source] and other.bindings[source].id == raw then other.bindings[source] = nil end
   end
-  hub.bindings[source] = { id = raw, name = raw }
+  hub.bindings[source] = { id = raw, name = M.resolvePoolName(model, source, raw) }
   return true
 end
 
@@ -135,11 +142,9 @@ end
 
 function M.friendly(name)
   if type(name) ~= "string" or name == "" then return name end
-  local cleaned = name
-  for _, prefix in ipairs({ "Music_", "MUS_", "SEQ_", "N64_", "Music" }) do
-    cleaned = cleaned:gsub("^" .. prefix, "")
-  end
-  local spaced = cleaned:gsub("(%u)", " %1"):gsub("%s+", " ")
+  if name:match("^[A-Z0-9_:%-]+$") then return name end
+  local cleaned = name:gsub("^Music_", ""):gsub("^Music", "")
+  local spaced = cleaned:gsub("([a-z0-9])([A-Z])", "%1 %2"):gsub("_", " "):gsub("%s+", " ")
   local words = {}
   for word in spaced:gmatch("%S+") do
     words[#words + 1] = word:sub(1, 1):upper() .. word:sub(2):lower()

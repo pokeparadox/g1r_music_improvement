@@ -35,15 +35,23 @@ function M.openList(game, opts)
   }
   local F = font()
 
+  local function visibleRows()
+    local base = menu.visible or VISIBLE
+    if type(menu.previewStatus) == "string" and menu.previewStatus ~= "" then
+      return math.min(base, 6)
+    end
+    return base
+  end
+
   local function clamp()
     local n = #menu.items
     if n < 1 then menu.index, menu.scroll = 1, 0; return end
     if menu.index < 1 then menu.index = 1 end
     if menu.index > n then menu.index = n end
     if menu.index - 1 < menu.scroll then menu.scroll = menu.index - 1 end
-    local visible = menu.visible or VISIBLE
+    local visible = visibleRows()
     if menu.index > menu.scroll + visible then menu.scroll = menu.index - visible end
-    menu.scroll = math.max(0, math.min(menu.scroll, n - visible))
+    menu.scroll = math.max(0, math.min(menu.scroll, math.max(0, n - visible)))
   end
 
   local function drawText(text, x, y, colors)
@@ -70,24 +78,49 @@ function M.openList(game, opts)
     G.setColor(0, 0, 0, 0.85)
     G.rectangle("fill", 0, 0, VIEW_W, VIEW_H)
     drawText(menu.title, 8, 6)
-    for row = 1, VISIBLE do
+    local rows = visibleRows()
+    for row = 1, rows do
       local i = menu.scroll + row
       local item = menu.items[i]
       if not item then break end
       local selected = i == menu.index
       local colors = F and (selected and F.COLOR.RED or F.COLOR.WHITE) or nil
       local y = 22 + (row - 1) * 14
-      drawText((selected and "> " or "  ") .. tostring(item.label or item), 8, y, colors)
+      local leftText = (selected and "> " or "  ") .. tostring(item.label or item)
+      drawText(leftText, 8, y, colors)
       if item.right then
-        drawText(item.right, VIEW_W - 8 - textWidth(item.right), y)
+        local leftEnd = 8 + textWidth(leftText) + 8
+        local maxRightW = math.max(40, (VIEW_W - 8) - math.max(76, leftEnd))
+        local rightText = tostring(item.right)
+        while #rightText > 4 and textWidth(rightText) > maxRightW do
+          rightText = rightText:sub(1, math.max(1, #rightText - 4)) .. "..."
+        end
+        if textWidth(rightText) > maxRightW and #rightText > 4 then
+          rightText = rightText:sub(1, #rightText - 1)
+        end
+        drawText(rightText, VIEW_W - 8 - textWidth(rightText), y, colors)
       end
     end
+    local hintLines = nil
     if menu.hint then
-      local lines = type(menu.hint) == "table" and menu.hint or { menu.hint }
-      local pitch = F and F.linePitch and F.linePitch() or 12
-      local glyphHeight = F and F.GLYPH_HEIGHT or 12
-      local y = VIEW_H - 4 - glyphHeight - (#lines - 1) * pitch
-      for _, line in ipairs(lines) do
+      hintLines = type(menu.hint) == "table" and menu.hint or { menu.hint }
+    end
+    local pitch = F and F.linePitch and F.linePitch() or 12
+    local glyphHeight = F and F.GLYPH_HEIGHT or 12
+    local hintCount = hintLines and #hintLines or 0
+    local hintY = VIEW_H - 4 - glyphHeight - math.max(0, hintCount - 1) * pitch
+    if type(menu.previewStatus) == "string" and menu.previewStatus ~= "" then
+      local statusY = hintY - pitch
+      local status = tostring(menu.previewStatus)
+      local maxW = VIEW_W - 16
+      while #status > 4 and textWidth(status) > maxW do
+        status = status:sub(1, math.max(1, #status - 4)) .. "..."
+      end
+      drawText(status, 8, statusY)
+    end
+    if hintLines then
+      local y = hintY
+      for _, line in ipairs(hintLines) do
         drawText(line, 8, y)
         y = y + pitch
       end

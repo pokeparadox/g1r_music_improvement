@@ -105,8 +105,11 @@ function M.draw(game, state, w, h, theme)
   })
 
   local items = type(state.items) == "table" and state.items or {}
+  local isMappingDetail = state.g1rMusicScreen == "mapping_detail"
+  local previewStatus = isMappingDetail and type(state.previewStatus) == "string" and state.previewStatus ~= "" and state.previewStatus or nil
+  local bottomReserve = previewStatus and 48 or 26
   local top = pad + 24
-  local available = math.max(24, h - top - pad - 26)
+  local available = math.max(24, h - top - pad - bottomReserve)
   local minLineH = 12
   local fit = math.max(2, math.floor(available / minLineH))
   local requested = tonumber(state.rows) or tonumber(state.visible) or #items
@@ -114,6 +117,8 @@ function M.draw(game, state, w, h, theme)
   local visible = math.max(0, math.min(#items, visibleMax, fit))
   local lineH = math.max(minLineH, math.min(22,
     math.floor(available / math.max(1, visible))))
+  local rightColW = isMappingDetail and math.max(260, math.min(320, w - pad * 2 - 92)) or 80
+  local rightX = isMappingDetail and (w - pad - rightColW - 8) or (w - pad - 92)
   local scroll = tonumber(state.scroll) or 0
   for row = 1, visible do
     local index = scroll + row
@@ -129,11 +134,20 @@ function M.draw(game, state, w, h, theme)
       safe(Layout.drawText, (selected and "> " or "  ") .. tostring(item.label or item),
         pad + 4, y, { color = selected and t.accent or t.text })
       if item.right ~= nil then
-        safe(Layout.drawText, tostring(item.right), w - pad - 92, y, {
-          align = "right", width = 80, color = t.text,
+        safe(Layout.drawText, tostring(item.right), rightX, y, {
+          align = "right", width = rightColW, color = t.text,
         })
       end
     end
+  end
+
+  if previewStatus then
+    safe(Layout.drawSlot, pad, h - 46, w - pad * 2, 18, {
+      color = t.surfaceHigh or t.surface,
+    })
+    safe(Layout.drawText, previewStatus, pad + 4, h - 44, {
+      color = t.accent or t.text, width = w - pad * 2 - 8,
+    })
   end
 
   local hints = hintsFrom(state.footer or state.hint)
