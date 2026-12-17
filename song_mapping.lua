@@ -8,6 +8,7 @@ M.SOURCES = {
   { key = "g2", label = "G2 GSC" },
   { key = "g3", label = "G3 FRLG/RSE" },
   { key = "g4", label = "G4 HGSS" },
+  { key = "g4gb", label = "G4 HGSS (GB)" },
   { key = "n64", label = "N64 STADIUM" },
 }
 
@@ -31,7 +32,7 @@ local function addPool(pool, source, id, name)
 end
 
 function M.build(equivalents, g4, n64, g3ids, extras)
-  local model = { hubs = {}, byKey = {}, pool = { g1 = {}, g2 = {}, g3 = {}, g4 = {}, n64 = {} } }
+  local model = { hubs = {}, byKey = {}, pool = { g1 = {}, g2 = {}, g3 = {}, g4 = {}, g4gb = {}, n64 = {} } }
   for index, group in ipairs(equivalents or {}) do
     local key = hubKey(group, index)
     local hub = { key = key, name = group.name or key, bindings = {} }
@@ -45,9 +46,19 @@ function M.build(equivalents, g4, n64, g3ids, extras)
     model.byKey[key] = hub
   end
   for key, names in pairs((g4 and g4.BY_KEY) or {}) do
-    for _, id in ipairs(names) do addPool(model.pool, "g4", id, id) end
+    for _, id in ipairs(names) do
+      addPool(model.pool, "g4", id, id)
+      addPool(model.pool, "g4gb", id, id)
+    end
     local hub = model.byKey[key]
-    if hub and names[1] then hub.bindings.g4 = { id = names[1], name = names[1] } end
+    if hub then
+      local mixNames = (g4 and g4.namesFor and g4.namesFor(key, "pcm")) or names
+      local gbNames = (g4 and g4.namesFor and g4.namesFor(key, "chip")) or names
+      local mixId = mixNames[1] or names[1]
+      local gbId = gbNames[1] or names[1]
+      if mixId then hub.bindings.g4 = { id = mixId, name = mixId } end
+      if gbId then hub.bindings.g4gb = { id = gbId, name = gbId } end
+    end
   end
   for index = 0, ((n64 and n64.COUNT) or 0) - 1 do
     local id = string.format("SEQ_N64_%02d", index)

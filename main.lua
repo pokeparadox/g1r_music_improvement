@@ -260,7 +260,7 @@ return function(mod)
   -- files so regeneration and mod updates do not discard user edits.
   local songMapping = loadModFile("song_mapping.lua")
   if songMapping then
-    songMapping.custom = { g1 = {}, g2 = {}, g3 = {}, g4 = {}, n64 = {} }
+    songMapping.custom = { g1 = {}, g2 = {}, g3 = {}, g4 = {}, g4gb = {}, n64 = {} }
     songMapping.loadCustom = function()
       if songMapping.customLoaded then return end
       songMapping.customLoaded = true
@@ -271,7 +271,10 @@ return function(mod)
       local okMap, value = chunk and pcall(chunk)
       if okMap and type(value) == "table" then
         for sourceKey, bindings in pairs(value) do
-          if sourceKey ~= "userHubs" and type(songMapping.custom[sourceKey]) == "table" and type(bindings) == "table" then songMapping.custom[sourceKey] = bindings end
+          if sourceKey ~= "userHubs" and type(bindings) == "table" then
+            if type(songMapping.custom[sourceKey]) ~= "table" then songMapping.custom[sourceKey] = {} end
+            songMapping.custom[sourceKey] = bindings
+          end
         end
         if type(value.userHubs) == "table" then songMapping.load(value) end
       end
@@ -279,7 +282,8 @@ return function(mod)
     songMapping.persistCustom = function()
       if not (mod.cache and type(mod.cache.write) == "function") then return end
       local lines = { "return {" }
-      for _, source in ipairs({ "g1", "g2", "g3", "g4", "n64" }) do
+      local sourceKeys = { "g1", "g2", "g3", "g4", "g4gb", "n64" }
+      for _, source in ipairs(sourceKeys) do
         lines[#lines + 1] = "  " .. source .. " = {"
         local keys = {}
         for raw in pairs(songMapping.custom[source]) do keys[#keys + 1] = raw end
@@ -1604,7 +1608,8 @@ return function(mod)
 
   do
     local aliasPath = "songs/aliases.lua"
-    if cacheFileExists(aliasPath) then
+    local exists = cacheFileExists(aliasPath)
+    if exists then
       local ok, bytes = pcall(mod.cache.read, mod.cache, aliasPath)
       if ok and type(bytes) == "string" then
         local fn = load(bytes)
@@ -1613,9 +1618,19 @@ return function(mod)
           if okRun and type(result) == "table" then
             cacheAliases = result
             cacheAliasesReady = true
+          else
+            mod.log:warn("music_improvement: alias cache parse failed, will regenerate")
           end
+        else
+          mod.log:warn("music_improvement: alias cache load failed, will regenerate")
         end
+      else
+        mod.log:warn("music_improvement: alias cache read failed, will regenerate")
       end
+    elseif exists == false then
+      local n = 0
+      for _ in pairs(cacheAliases) do n = n + 1 end
+      if n == 0 then mod.log:info("music_improvement: no alias cache found (fresh or missing)") end
     end
   end
 
@@ -2618,6 +2633,7 @@ return function(mod)
   end
   songMapping.commit = function(hub, source, raw)
     if not (hub and source and raw) then return end
+    if type(songMapping.custom[source]) ~= "table" then songMapping.custom[source] = {} end
     songMapping.bind(songMapping.model, hub, source, raw)
     songMapping.custom[source][raw] = hub.key
     for oldRaw, key in pairs(songMapping.custom[source]) do
@@ -2628,7 +2644,7 @@ return function(mod)
   songMapping.clearBinding = songMapping.clear
   songMapping.clear = function(hub, source)
     local binding = hub and hub.bindings[source]
-    if binding then songMapping.custom[source][binding.id] = nil end
+    if binding and type(songMapping.custom[source]) == "table" then songMapping.custom[source][binding.id] = nil end
     songMapping.clearBinding(hub, source)
     songMapping.persistCustom()
   end
@@ -2661,41 +2677,82 @@ return function(mod)
   end
   mappingApi.buildPreviewEntry = function(game, source, raw)
     if type(raw) ~= "string" or raw == "" then return nil end
-    for nativeId, list in pairs(variantMap) do
-      if type(list) == "table" then
-        for _, rec in ipairs(list) do
-          if rec and (rec.label == raw or rec.id == raw) then
-            return { entry = { nativeId = nativeId }, variant = rec }
-          end
-        end
+    local hub
+    for _, h in ipairs((songMapping.model and songMapping.model.hubs) or {}) do
+      local b = h.bindings[source]
+      if b and b.id == raw then hub = h; break end
+    end
+    local nativeId = hub and hub.key or raw
+
+    if source == "g3" then
+      if hostIsGen3(game) then
+        return { entry = { nativeId = raw, playId = raw }, variant = { native = true, label = raw } }
       end
-    end
-    if source == "g4" then
-      local variant = { version = activeCacheGame, generation = hostGeneration(), label = raw, g4Mix = true, mode = "pcm" }
-      return { entry = { nativeId = raw }, variant = variant }
-    end
-    if source == "n64" then
-      local variant = { version = activeCacheGame, generation = hostGeneration(), label = raw, n64Mix = true }
-      return { entry = { nativeId = raw }, variant = variant }
-    end
-    if source == "g3" and not hostIsGen3(game) then
       local candidates = mixCandidatesFor(raw)
       local candidate = candidates and candidates[1]
       if candidate then
-        for nativeId, list in pairs(variantMap) do
+        for nid, list in pairs(variantMap) do
           if type(list) == "table" then
             for _, rec in ipairs(list) do
-              if rec and rec.label == candidate.label and rec.version == candidate.version then
-                return { entry = { nativeId = nativeId }, variant = rec }
+              if rec and rec.mix and rec.label == candidate.label and rec.version == candidate.version then
+                return { entry = { nativeId = nid }, variant = rec }
               end
             end
           end
         end
         return { entry = { nativeId = raw }, variant = candidate }
       end
+      return nil
     end
+
+    local function matchesG4(rec, wantGb)
+      if not rec then return false end
+      if wantGb then return rec.g4Gb == true end
+      return rec.g4Mix == true
+    end
+    if source == "g4" or source == "g4gb" then
+      local wantGb = source == "g4gb"
+      local list = variantMap[nativeId]
+      if type(list) == "table" then
+        for _, rec in ipairs(list) do
+          if matchesG4(rec, wantGb) then return { entry = { nativeId = nativeId }, variant = rec } end
+        end
+      end
+      for nid, l in pairs(variantMap) do
+        if type(l) == "table" then
+          for _, rec in ipairs(l) do
+            if matchesG4(rec, wantGb) and (rec.label == raw or rec.id == raw) then
+              return { entry = { nativeId = nid }, variant = rec }
+            end
+          end
+        end
+      end
+      return nil
+    end
+
+    if source == "n64" then
+      local list = variantMap[nativeId]
+      if type(list) == "table" then
+        for _, rec in ipairs(list) do
+          if rec and rec.n64Mix then return { entry = { nativeId = nativeId }, variant = rec } end
+        end
+      end
+      local rawName = raw:match("^SEQ_N64_(.+)$")
+      for nid, l in pairs(variantMap) do
+        if type(l) == "table" then
+          for _, rec in ipairs(l) do
+            if rec and rec.n64Mix and (rec.label == raw or rec.id == raw
+                or rec.label == ("N64:" .. raw) or (rawName and rec.label == ("N64:" .. rawName))) then
+              return { entry = { nativeId = nid }, variant = rec }
+            end
+          end
+        end
+      end
+      return nil
+    end
+
     local id = (improvedMap and improvedMap[raw]) or raw
-    return { entry = { nativeId = raw }, variant = { id = id, native = (id == raw), label = raw } }
+    return { entry = { nativeId = raw, playId = raw }, variant = { id = id, native = (id == raw), label = raw } }
   end
 
   mappingApi.preview = function(game, source, raw, menu, displayName)

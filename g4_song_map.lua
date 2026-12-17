@@ -8,9 +8,6 @@
 local M = {}
 
 local GROUPS = {
-  { key = "Music_TitleScreen", names = {
-    "SEQ_GS_TITLE", "SEQ_GS_TITLE01", "SEQ_GS_P_TITLE", "SEQ_GS_P_TITLE01",
-  } },
   { key = "Music_BikeRiding", names = {
     "SEQ_GS_BICYCLE", "SEQ_GS_P_BICYCLE",
   } },
