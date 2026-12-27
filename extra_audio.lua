@@ -846,6 +846,14 @@ return function()
 
   local function update()
     if not state.source or state.givenUp then return end
+    -- FM/NDS/N64 PCM-only: keep filling even if base not playing
+    local hasEngine = next(state.engines) ~= nil
+    local hasPcm = next(state.pcms) ~= nil
+    if not hasEngine and hasPcm then
+      fillTo(state.extraRendered + state.lead)
+      if not isPlaying(state.source) then pcall(state.source.play, state.source) end
+      return
+    end
     local now = clock()
     local baseSrc = currentBaseSource()
     local basePlaying = isPlaying(baseSrc)
